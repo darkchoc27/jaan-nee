@@ -1,12 +1,12 @@
-import { FOODS } from './foods.js';
+import { FOODS } from './foods.js?v=2';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
   normalize, parseText, toGrams, search,
-} from './core.js';
+} from './core.js?v=2';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId } from './store.js';
+} from './ai.js?v=2';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=2';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,6 +14,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 
 let db = load();
 let ai = loadAI();
+let backup = loadBackup();
 let tab = 'today', day = dayKey(), openedOn = day;
 let intro = { step: 0, p: { sex: '', born: '', height: '', weight: '', target: '', activity: 0, rate: 0.5, addBack: true, water: 2000 } };
 let mode = 'type', browse = { q: '', group: 'ทั้งหมด' };
@@ -119,6 +120,12 @@ function bar(k, v, goal) {
   return `<div class="bar ${over ? 'over' : ''}"><b>${LABEL[k]}</b><span class="num">${fmt(v, k)} / ${fmt(goal, k)} ${UNIT[k]}</span><i style="--w:${Math.min(100, v / goal * 100).toFixed(1)}%"></i></div>`;
 }
 const amountText = (e) => (e.unit === 'กรัม' ? `${fmt(e.grams, 'kcal')} กรัม` : `${r2(e.qty)} ${e.unit} (${Math.round(e.grams)} g)`);
+function backupBar() {
+  const n = day === dayKey() ? backupDue(db, backup, day) : 0;
+  return n ? `<section class="remind"><p><b>${backup.last ? `ไม่ได้สำรองมา ${n} วันแล้ว` : 'ยังไม่เคยสำรองข้อมูล'}</b><br>กดสำรอง แล้วเลือก “บันทึกไปยังไฟล์” เก็บใน iCloud Drive</p>
+    <div class="row"><button class="go grow" data-a="backup">สำรองเลย</button><button data-a="backup-later">ไว้พรุ่งนี้</button></div></section>` : '';
+}
+function backedUp() { backup = { last: dayKey(), later: '' }; saveBackup(backup); render(); }
 function todayView() {
   const g = goals(), t = dayTotal(day), extra = bonus(day), list = db.logs[day] || [], st = streakOf(db.logs, dayKey());
   const h = db.health[day] || {}, w = db.water[day] || 0, wg = db.profile.water;
@@ -127,6 +134,7 @@ function todayView() {
       ${tray(t, g, extra)}
       <p class="line num">กินไป ${fmt(t.kcal, 'kcal')} จาก ${fmt(g.kcal + extra, 'kcal')} kcal${extra ? ` (รวมจากออกกำลังกาย ${extra})` : ''}</p>
       ${st ? `<p class="line"><span class="streak">บันทึกต่อเนื่อง ${st} วัน</span></p>` : ''}</section>
+    ${backupBar()}
     <section class="bars" aria-label="สารอาหารอื่น">${['sugar', 'sodium', 'satfat', 'fiber'].map((k) => bar(k, t[k], g[k])).join('')}</section>
     <section class="stack">${list.length ? MEALS.filter((m) => list.some((e) => e.meal === m)).map((m) => {
     const es = list.filter((e) => e.meal === m);
@@ -276,7 +284,8 @@ function settingsView() {
       ${field('s-water', 'เป้าน้ำดื่ม (ml)', p.water, NUM)}
       <label class="check"><input type="checkbox" id="s-addback" ${p.addBack ? 'checked' : ''}><span>บวกแคลจากการออกกำลังกาย<br><small>บวกคืนครึ่งเดียว เฉพาะส่วนที่เกินจากระดับการขยับตัวด้านบน เพื่อไม่ให้นับซ้ำ</small></span></label></section>
     <section class="stack band"><div class="row"><div class="grow"><h2>AI สำหรับอ่านรูป</h2><p>${esc(PROVIDERS[ai.provider].name)}${ai.provider !== 'paste' ? (ai[ai.provider].key ? ' · ใส่ key แล้ว' : ' · ยังไม่มี key') : ''}</p></div><button data-a="ai">ตั้งค่า</button></div></section>
-    <section class="stack"><h2>ข้อมูลของคุณ</h2><p>ไดอารี่อยู่ใน iPhone เครื่องนี้เท่านั้น ควรสำรองไว้เป็นระยะ ไฟล์สำรองไม่มี API key</p>
+    <section class="stack"><h2>ข้อมูลของคุณ</h2><p>ไดอารี่อยู่ใน iPhone เครื่องนี้เท่านั้น แอปจะเตือนให้สำรองทุก 7 วัน ไฟล์สำรองไม่มี API key</p>
+      <p><b>สำรองล่าสุด: ${backup.last ? dateText(backup.last) : 'ยังไม่เคย'}</b></p>
       <div class="two"><button data-a="backup">สำรองข้อมูล</button><button data-a="restore">กู้คืน</button></div><input type="file" id="restore" accept=".json,application/json">
       <button class="danger" data-a="wipe">ลบข้อมูลทั้งหมด</button></section>
     ${db.custom.length ? `<section class="stack"><h2>เมนูที่เพิ่มเอง</h2><div>${db.custom.map((f) => `<div class="row"><p class="grow">${esc(f.th)} <small>${fmt(f.per100.kcal, 'kcal')} kcal/100 g</small></p><button class="icon danger" data-a="custom-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.th)}">✕</button></div>`).join('')}</div></section>` : ''}
@@ -429,9 +438,11 @@ const act = {
   'e-del': () => { const k = day, old = db.logs[k]; db.logs[k] = old.filter((e) => e.id !== editing.id); commit(); sheet.close(); render(); toast('ลบแล้ว', () => { db.logs[k] = old; commit(); render(); }); },
   backup: async () => {
     const name = `jaan-nee-${dayKey()}.json`, file = new File([JSON.stringify(db)], name, { type: 'application/json' });
-    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') toast('ส่งออกไม่ได้ ลองอีกครั้ง'); } return; }
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); backedUp(); toast('สำรองข้อมูลแล้ว'); } catch (e) { if (e.name !== 'AbortError') toast('ส่งออกไม่ได้ ลองอีกครั้ง'); } return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    backedUp(); toast('ดาวน์โหลดไฟล์สำรองแล้ว');
   },
+  'backup-later': () => { backup.later = dayKey(); saveBackup(backup); render(); },
   restore: () => $('#restore').click(),
   wipe: () => ask('ลบข้อมูลทั้งหมด', 'ไดอารี่ น้ำหนัก เมนูโปรด และ API key ในเครื่องนี้จะหายไปและกู้คืนไม่ได้ ถ้ายังไม่ได้สำรอง', 'ลบทั้งหมด', () => { wipe(); location.reload(); }),
   confirm: () => { sheet.close(); onConfirm?.(); },
@@ -475,7 +486,7 @@ document.addEventListener('change', async (ev) => {
     const f = pickFile(t); if (!f) return;
     let next; try { next = clean(JSON.parse(await f.text())); } catch { next = null; }
     if (!next?.profile) return toast('ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอป หรือข้อมูลไม่ครบ');
-    const use = () => { db = next; commit(); go('today'); toast('กู้คืนแล้ว'); };
+    const use = () => { db = next; commit(); backedUp(); go('today'); toast('กู้คืนแล้ว'); };
     if (db.profile) ask('กู้คืนข้อมูล', `ไฟล์นี้มีบันทึก ${Object.keys(next.logs).length} วัน และจะแทนที่ข้อมูลในเครื่องทั้งหมด`, 'แทนที่ข้อมูล', use); else use();
   } else if (t.id?.startsWith('s-')) {
     const p = db.profile, k = t.id.slice(2), lim = { target: [30, 300], height: [120, 230], water: [500, 6000] }[k];

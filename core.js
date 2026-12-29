@@ -1,5 +1,5 @@
 // ส่วนคำนวณล้วน ๆ ไม่แตะหน้าจอ และไม่ใช้ AI
-import { NUTRIENTS } from './foods.js';
+import { NUTRIENTS } from './foods.js?v=2';
 
 export const LABEL = {
   kcal: 'แคลอรี่', protein: 'โปรตีน', carb: 'คาร์บ', fat: 'ไขมัน',

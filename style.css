@@ -86,6 +86,10 @@ label.check input { width: 22px; height: 22px; accent-color: var(--go); flex: no
 .glasses i { flex: 1; max-width: 34px; border: 2px solid var(--go); border-top: 0; border-radius: 2px 2px 8px 8px; }
 .glasses i.full { background: var(--water); border-color: var(--water-line); }
 
+.remind { background: #fff3d1; color: #3a2a00; display: grid; gap: 12px; }
+.remind button { background: #fff; color: #3a2a00; }
+.remind button.go { background: #14532d; color: #fff; }
+
 /* รายการที่กำลังบันทึก */
 .item { padding: 14px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .item:first-child { border-top: 0; }

@@ -1,5 +1,5 @@
 // เก็บข้อมูลในเครื่องนี้เท่านั้น (localStorage)
-import { NUTRIENTS } from './foods.js';
+import { NUTRIENTS } from './foods.js?v=2';
 
 const KEY = 'jaan-nee.v1';
 const AI_KEY = 'jaan-nee.ai'; // แยก API key ออกจากไดอารี่ เพื่อไม่ให้ติดไปกับไฟล์สำรอง
@@ -58,4 +58,25 @@ export function loadAI() {
   };
 }
 export function saveAI(a) { try { localStorage.setItem(AI_KEY, JSON.stringify(a)); return true; } catch { return false; } }
-export function wipe() { localStorage.removeItem(KEY); localStorage.removeItem(AI_KEY); }
+export function wipe() { for (const k of [KEY, AI_KEY, BACKUP_KEY]) localStorage.removeItem(k); }
+
+/* ---------- เตือนให้สำรอง ---------- */
+const BACKUP_KEY = 'jaan-nee.backup'; // { last: วันที่สำรองล่าสุด, later: วันที่กด "ไว้พรุ่งนี้" }
+export const BACKUP_EVERY = 7;
+export function loadBackup() {
+  let b = {};
+  try { b = JSON.parse(localStorage.getItem(BACKUP_KEY)) || {}; } catch { /* ยังไม่เคยสำรอง */ }
+  return { last: isDay(b.last) ? b.last : '', later: isDay(b.later) ? b.later : '' };
+}
+export function saveBackup(b) { try { localStorage.setItem(BACKUP_KEY, JSON.stringify(b)); return true; } catch { return false; } }
+
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+// คืนจำนวนวันที่ยังไม่ได้สำรองเมื่อถึงเวลาเตือน หรือ 0 ถ้ายังไม่ต้องเตือน
+export function backupDue(db, b, today) {
+  if (b.later === today) return 0;
+  const first = [db.logs, db.weights].flatMap((o) => Object.keys(o)).sort()[0];
+  const from = b.last || first;
+  if (!from) return 0;
+  const n = daysBetween(from, today);
+  return n >= BACKUP_EVERY ? n : 0;
+}
