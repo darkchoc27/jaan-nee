@@ -1,0 +1,272 @@
+// ส่วนคำนวณล้วน ๆ ไม่แตะหน้าจอ และไม่ใช้ AI
+import { NUTRIENTS } from './foods.js';
+
+export const LABEL = {
+  kcal: 'แคลอรี่', protein: 'โปรตีน', carb: 'คาร์บ', fat: 'ไขมัน',
+  sugar: 'น้ำตาล', sodium: 'โซเดียม', fiber: 'ไฟเบอร์', satfat: 'ไขมันอิ่มตัว',
+};
+export const UNIT = { kcal: 'kcal', protein: 'g', carb: 'g', fat: 'g', sugar: 'g', sodium: 'mg', fiber: 'g', satfat: 'g' };
+
+/* ---------- สารอาหาร ---------- */
+export const zero = () => Object.fromEntries(NUTRIENTS.map((k) => [k, 0]));
+
+export function nutrientsFor(food, grams) {
+  return Object.fromEntries(NUTRIENTS.map((k) => [k, (food.per100[k] || 0) * grams / 100]));
+}
+
+export function sum(list) {
+  const t = zero();
+  for (const n of list) for (const k of NUTRIENTS) t[k] += Number(n[k]) || 0;
+  return t;
+}
+
+/* ---------- วันที่ (เวลาท้องถิ่น) ---------- */
+export function dayKey(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+export function addDays(key, n) {
+  const [y, m, d] = key.split('-').map(Number);
+  return dayKey(new Date(y, m - 1, d + n));
+}
+
+/* ---------- เป้าหมาย ---------- */
+export function bmrOf({ sex, age, height, weight }) {
+  return 10 * weight + 6.25 * height - 5 * age + (sex === 'male' ? 5 : -161); // Mifflin-St Jeor
+}
+
+export function goalsFor(p) {
+  const bmr = bmrOf(p);
+  const tdee = bmr * p.activity;
+  const minor = p.age < 18;
+  const reached = p.weight <= p.target;
+  const rate = minor || reached ? 0 : p.rate;
+  const floor = p.sex === 'male' ? 1500 : 1200;
+  const wanted = tdee - rate * 7700 / 7;
+  // ถ้าใช้พลังงานน้อยกว่าเพดานต่ำสุดอยู่แล้ว ไม่ดันเป้าให้เกินพลังงานที่ใช้
+  const kcal = Math.round(Math.max(wanted, Math.min(floor, tdee)) / 10) * 10;
+  const actualRate = Math.max(0, (tdee - kcal) * 7 / 7700);
+  const targetBmi = p.target / (p.height / 100) ** 2;
+
+  const warnings = [];
+  if (minor) warnings.push('อายุต่ำกว่า 18 ปี แอปจึงไม่ลดแคลให้ ควรปรึกษาแพทย์หรือนักโภชนาการก่อนลดน้ำหนัก');
+  if (wanted < kcal - 10 && rate > 0) {
+    warnings.push(`ความเร็วที่เลือกทำให้เป้าต่ำกว่า ${floor} kcal แอปจึงหยุดไว้ที่ ${kcal} kcal ซึ่งลดได้ประมาณ ${actualRate.toFixed(2)} กก./สัปดาห์`);
+  }
+  if (targetBmi < 18.5) warnings.push(`น้ำหนักเป้าหมายทำให้ BMI เหลือ ${targetBmi.toFixed(1)} ซึ่งต่ำกว่าเกณฑ์ปกติ (18.5)`);
+
+  const protein = Math.round(Math.min(1.6 * Math.min(p.weight, 25 * (p.height / 100) ** 2), kcal * 0.35 / 4));
+  const fat = Math.round(kcal * 0.28 / 9);
+  const carb = Math.round((kcal - protein * 4 - fat * 9) / 4);
+  return {
+    bmr: Math.round(bmr), tdee: Math.round(tdee), actualRate, warnings,
+    kcal, protein, carb, fat,
+    sugar: Math.round(kcal * 0.10 / 4), sodium: 2000, fiber: 25, satfat: Math.round(kcal * 0.10 / 9),
+  };
+}
+
+// บวกคืนครึ่งหนึ่งของพลังงานที่เคลื่อนไหว "เกิน" จากที่ระดับกิจกรรมคิดไว้แล้ว จึงไม่นับซ้ำ
+export function activityBonus(profile, goals, activeKcal) {
+  if (!profile.addBack || !activeKcal) return 0;
+  const already = goals.bmr * (profile.activity - 1);
+  return Math.round(Math.max(0, activeKcal - already) * 0.5);
+}
+
+/* ---------- ประเมินผลเทียบเป้า ---------- */
+export const LIMITS = ['kcal', 'fat', 'sugar', 'sodium', 'satfat']; // ไม่ควรเกิน
+export function assess(meal, before, goals) {
+  const out = [];
+  const after = sum([meal, before]);
+  for (const k of ['kcal', 'sodium', 'satfat', 'sugar']) {
+    const g = goals[k];
+    if (after[k] > g * 1.001) {
+      out.push({ level: 'over', key: k, text: `${LABEL[k]}รวมวันนี้เกินเป้า ${fmt(after[k] - g, k)} ${UNIT[k]}` });
+    } else if (meal[k] > g * 0.5) {
+      out.push({ level: 'warn', key: k, text: `มื้อนี้ใช้${LABEL[k]}ไป ${Math.round(meal[k] / g * 100)}% ของทั้งวัน` });
+    }
+  }
+  if (meal.protein >= goals.protein * 0.25) out.push({ level: 'good', key: 'protein', text: `โปรตีนดี ได้ ${Math.round(meal.protein)} g จากมื้อนี้` });
+  if (meal.fiber >= goals.fiber * 0.25) out.push({ level: 'good', key: 'fiber', text: `ไฟเบอร์ดี ได้ ${fmt(meal.fiber, 'fiber')} g จากมื้อนี้` });
+  if (meal.kcal > 250 && meal.protein * 4 / meal.kcal < 0.1) out.push({ level: 'warn', key: 'protein', text: 'มื้อนี้โปรตีนน้อย ลองเพิ่มไข่ เต้าหู้ ปะนีร์ หรือดาล' });
+  return out;
+}
+
+export function fmt(v, key) {
+  if (key === 'kcal' || key === 'sodium') return Math.round(v).toLocaleString('en-US');
+  return v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+}
+
+/* ---------- streak ---------- */
+export function streakOf(logs, today) {
+  const has = (k) => (logs[k] || []).length > 0;
+  let k = has(today) ? today : addDays(today, -1);
+  let n = 0;
+  while (has(k)) { n++; k = addDays(k, -1); }
+  return n;
+}
+
+/* ---------- อ่านข้อความที่พิมพ์ ---------- */
+export function normalize(s) {
+  return s.normalize('NFC').toLowerCase()
+    .replace(/[\u200b-\u200d\ufeff]/g, '')
+    .replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d)))
+    .replace(/เเ/g, 'แ').replace(/ํา/g, 'ำ')
+    .replace(/½/g, '1/2').replace(/¼/g, '1/4').replace(/¾/g, '3/4')
+    .replace(/[ \t\u00a0]+/g, ' ');
+}
+
+const WORDNUM = { หนึ่ง: 1, สอง: 2, สาม: 3, สี่: 4, ห้า: 5, หก: 6, เจ็ด: 7, แปด: 8, เก้า: 9, สิบ: 10 };
+const GRAM = { กิโลกรัม: 1000, กรัม: 1, กก: 1000, มิลลิลิตร: 1, มล: 1, kg: 1000, ml: 1, g: 1, ก: 1 };
+const GENERIC = { ช้อนโต๊ะ: 15, ช้อนชา: 5, ช้อน: 15, ทัพพี: 60, ถ้วย: 200, ชาม: 400, จาน: 300, แก้ว: 250 };
+const PIECE = ['ชิ้น', 'แผ่น', 'ลูก', 'ฟอง', 'ใบ', 'อัน', 'ตัว', 'ไม้', 'เม็ด', 'ก้อน', 'ม้วน', 'หัว', 'ฝัก'];
+const CONTAINER = ['ซอง', 'ห่อ', 'ถุง', 'กล่อง', 'กระป๋อง', 'ขวด', 'กำมือ', 'สกู๊ป', 'หลอด', 'คู่', 'จับ', 'ชามเล็ก'];
+const ALL_UNITS = [...new Set([...Object.keys(GENERIC), ...PIECE, ...CONTAINER])].sort((a, b) => b.length - a.length);
+const GRAM_KEYS = Object.keys(GRAM).sort((a, b) => b.length - a.length);
+const SIZES = { พิเศษ: 1.3, ใหญ่: 1.3, เล็ก: 0.7 };
+const CONNECT = /^(?:[\s,;+\n&/]+|และ|กับ|พร้อม|ราด)/;
+const isLetter = (c) => !!c && /[\u0e01-\u0e4ea-z]/.test(c);
+
+function readNumber(s) {
+  let m = s.match(/^(\d+)\s*\/\s*(\d+)/);
+  if (m && Number(m[2])) return [Number(m[1]) / Number(m[2]), m[0].length];
+  m = s.match(/^(\d+)\s+(\d)\/(\d)/);
+  if (m && Number(m[3])) return [Number(m[1]) + Number(m[2]) / Number(m[3]), m[0].length];
+  m = s.match(/^\d+(?:\.\d+)?/);
+  if (m) return [Number(m[0]), m[0].length];
+  if (s.startsWith('ครึ่ง')) return [0.5, 5];
+  for (const w in WORDNUM) if (s.startsWith(w)) return [WORDNUM[w], w.length];
+  return null;
+}
+
+function readUnit(s) {
+  for (const g of GRAM_KEYS) {
+    if (s.startsWith(g) && !isLetter(s[g.length])) return { gram: GRAM[g], name: 'กรัม', len: g.length + (s[g.length] === '.' ? 1 : 0) };
+  }
+  for (const u of ALL_UNITS) if (s.startsWith(u)) return { name: u, len: u.length };
+  return null;
+}
+
+// จำนวน + หน่วย เช่น "2 แผ่น" "150 กรัม" "ครึ่งจาน" "1 จานครึ่ง" "จานใหญ่"
+function readAmount(str, needNumber = false) {
+  let i = 0, qty = null, unit = null, size = 1;
+  const skip = () => { while (str[i] === ' ') i++; };
+  skip();
+  const n = readNumber(str.slice(i));
+  if (n) { qty = n[0]; i += n[1]; skip(); } else if (needNumber) return null;
+  const u = readUnit(str.slice(i));
+  if (u) {
+    unit = u; i += u.len;
+    if (str.slice(i).startsWith('ครึ่ง')) { qty = (qty ?? 1) + 0.5; i += 5; }
+  }
+  for (const z in SIZES) {
+    const at = str[i] === ' ' ? i + 1 : i;
+    if (str.slice(at).startsWith(z)) { size = SIZES[z]; i = at + z.length; break; }
+  }
+  if (qty === null && !unit && size === 1) return null;
+  return { qty: qty ?? 1, unit, size, len: i };
+}
+
+export function toGrams(food, amount) {
+  const first = food.units[0];
+  if (!amount) return { qty: 1, unit: first.name, grams: first.g };
+  const { qty, unit, size = 1 } = amount;
+  if (!unit) return { qty: qty * size, unit: first.name, grams: qty * size * first.g };
+  if (unit.gram) return { qty: qty * unit.gram, unit: 'กรัม', grams: qty * unit.gram };
+  const done = (name, g, guessed) => ({ qty: qty * size, unit: name, grams: qty * size * g, guessed });
+  const own = food.units.find((u) => u.name === unit.name) || (unit.name === 'ช้อน' && food.units.find((u) => u.name === 'ช้อนโต๊ะ'));
+  if (own) return done(own.name, own.g);
+  if (PIECE.includes(unit.name)) {
+    const p = food.units.find((u) => PIECE.includes(u.name));
+    if (p) return done(p.name, p.g);
+  }
+  if (GENERIC[unit.name]) return { qty: qty * size * GENERIC[unit.name], unit: 'กรัม', grams: qty * size * GENERIC[unit.name], guessed: true };
+  return done(first.name, first.g, true);
+}
+
+const indexCache = new WeakMap();
+function indexOf(foods) {
+  let ix = indexCache.get(foods);
+  if (!ix) {
+    ix = [];
+    for (const f of foods) {
+      const names = [f.th, ...(f.alias || []), ...(f.en ? f.en.split('/') : [])];
+      for (const n of names) { const k = normalize(n).trim(); if (k) ix.push([k, f]); }
+    }
+    ix.sort((a, b) => b[0].length - a[0].length); // ชื่อยาวก่อน
+    indexCache.set(foods, ix);
+  }
+  return ix;
+}
+
+function matchFood(s, foods) {
+  for (const [k, f] of indexOf(foods)) if (s.startsWith(k)) return { food: f, len: k.length };
+  return null;
+}
+
+// ชื่อที่ตรงต้องจบพอดี ไม่ใช่แค่ขึ้นต้นเหมือน เช่น "ชาเย็นไม่หวาน" ต้องไม่ถูกนับเป็น "ชาเย็น"
+function endsClean(rest, foods) {
+  if (!isLetter(rest[0])) return true;
+  if (CONNECT.test(rest) || readAmount(rest) || rest.startsWith('ใส่')) return true;
+  return !!matchFood(rest, foods);
+}
+
+export function parseText(text, foods) {
+  const s = normalize(text);
+  const items = [], unknown = [];
+  let i = 0, pending = null;
+  while (i < s.length) {
+    const rest = s.slice(i);
+    const hit = matchFood(rest, foods); // before connectors, or the noodle dish starting with one is lost
+    const c = !hit && rest.match(CONNECT);
+    if (c) { i += c[0].length; continue; }
+
+    if (hit && endsClean(rest.slice(hit.len), foods)) {
+      i += hit.len;
+      let amount = readAmount(s.slice(i));
+      if (amount) i += amount.len; else amount = pending;
+      pending = null;
+      items.push({ food: hit.food, ...toGrams(hit.food, amount) });
+      continue;
+    }
+    if (!hit) {
+      const pre = readAmount(rest, true);
+      if (pre) { pending = pre; i += pre.len; continue; }
+    }
+    // อ่านไม่ออก: กินไปจนถึงช่องว่างหรือตัวเลข แล้วบอกผู้ใช้
+    const m = rest.match(/^[^\s,;+\n\d]+/);
+    const word = m ? m[0] : rest[0];
+    i += word.length;
+    if (/[\u0e01-\u0e2ea-z]/.test(word)) {
+      const amount = readAmount(s.slice(i), true);
+      if (amount) i += amount.len;
+      unknown.push({ text: word, amount: amount || pending, suggestions: search(word, foods, 4) });
+      pending = null;
+    }
+  }
+  return { items, unknown };
+}
+
+/* ---------- ค้นหา ---------- */
+function bigrams(s) {
+  const t = s.replace(/\s/g, ''), r = new Set();
+  for (let i = 0; i < t.length - 1; i++) r.add(t.slice(i, i + 2));
+  return r;
+}
+export function search(q, foods, limit = 20) {
+  const k = normalize(q).trim();
+  if (!k) return [];
+  const qb = bigrams(k), best = new Map();
+  for (const [name, f] of indexOf(foods)) {
+    let score;
+    if (name === k) score = 3;
+    else if (name.startsWith(k)) score = 2 + k.length / name.length / 2;
+    else if (name.includes(k)) score = 1.5 + k.length / name.length / 2;
+    else {
+      const nb = bigrams(name); let hit = 0;
+      for (const b of qb) if (nb.has(b)) hit++;
+      score = qb.size + nb.size ? 2 * hit / (qb.size + nb.size) : 0;
+    }
+    if (score > 0.4 && score > (best.get(f) || 0)) best.set(f, score);
+  }
+  return [...best].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([f]) => f);
+}

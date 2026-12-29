@@ -1,0 +1,61 @@
+// เก็บข้อมูลในเครื่องนี้เท่านั้น (localStorage)
+import { NUTRIENTS } from './foods.js';
+
+const KEY = 'jaan-nee.v1';
+const AI_KEY = 'jaan-nee.ai'; // แยก API key ออกจากไดอารี่ เพื่อไม่ให้ติดไปกับไฟล์สำรอง
+export const MEALS = ['เช้า', 'กลางวัน', 'เย็น', 'ของว่าง'];
+
+const n = (v, max = 1e6) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.min(x, max) : 0; };
+const s = (v, len = 80) => (typeof v === 'string' ? v.slice(0, len) : '');
+const isDay = (k) => /^\d{4}-\d{2}-\d{2}$/.test(k);
+const nut = (o) => Object.fromEntries(NUTRIENTS.map((k) => [k, n(o?.[k])]));
+const units = (u) => (Array.isArray(u) ? u : []).map((x) => ({ name: s(x?.name, 20), g: n(x?.g, 5000) })).filter((x) => x.name && x.g);
+const days = (o, f) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => isDay(k)).map(([k, v]) => [k, f(v)]));
+
+export function cleanEntry(e) {
+  return {
+    id: s(e?.id, 40) || newId(), meal: MEALS.includes(e?.meal) ? e.meal : 'ของว่าง',
+    foodId: s(e?.foodId), name: s(e?.name) || 'ไม่มีชื่อ', qty: n(e?.qty, 1e5), unit: s(e?.unit, 20) || 'กรัม', grams: n(e?.grams, 1e5),
+    per100: nut(e?.per100), units: units(e?.units), est: !!e?.est,
+  };
+}
+
+// ตรวจทุกช่องก่อนใช้ เพราะไฟล์สำรองอาจถูกแก้หรือเสีย
+export function clean(raw) {
+  const p = raw?.profile;
+  const okProfile = p && ['male', 'female'].includes(p.sex) && isDay(p.born) && n(p.height) >= 100 && n(p.weight) >= 25 && n(p.target) >= 25;
+  return {
+    v: 1,
+    profile: okProfile ? {
+      sex: p.sex, born: p.born, height: n(p.height, 250), weight: n(p.weight, 400), target: n(p.target, 400),
+      activity: [1.2, 1.375, 1.55, 1.725].includes(p.activity) ? p.activity : 1.2, rate: Math.min(1, n(p.rate)), addBack: p.addBack !== false, water: n(p.water, 10000) || 2000,
+    } : null,
+    logs: days(raw?.logs, (v) => (Array.isArray(v) ? v.map(cleanEntry) : [])),
+    water: days(raw?.water, (v) => n(v, 20000)),
+    health: days(raw?.health, (v) => ({ steps: n(v?.steps, 2e5), active: n(v?.active, 1e4), exercise: n(v?.exercise, 1440) })),
+    weights: days(raw?.weights, (v) => n(v, 400)),
+    favs: (Array.isArray(raw?.favs) ? raw.favs : []).map((f) => ({ id: s(f?.id, 40) || newId(), name: s(f?.name) || 'เมนูโปรด', items: (Array.isArray(f?.items) ? f.items : []).map(cleanEntry) })).filter((f) => f.items.length),
+    custom: (Array.isArray(raw?.custom) ? raw.custom : []).map((f) => ({ id: s(f?.id, 80) || 'my:' + newId(), th: s(f?.th), en: '', alias: [], group: 'ของฉัน', per100: nut(f?.per100), units: units(f?.units) })).filter((f) => f.th && f.units.length),
+  };
+}
+
+export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+export function load() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* ยังไม่มีข้อมูลหรืออ่านไม่ได้ */ }
+  return clean(raw);
+}
+export function save(db) {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch { return false; }
+}
+export function loadAI() {
+  let a = {};
+  try { a = JSON.parse(localStorage.getItem(AI_KEY)) || {}; } catch { /* ใช้ค่าเริ่มต้น */ }
+  return {
+    provider: ['gemini', 'claude', 'paste'].includes(a.provider) ? a.provider : 'gemini',
+    gemini: { key: s(a.gemini?.key, 300), model: s(a.gemini?.model) }, claude: { key: s(a.claude?.key, 300), model: s(a.claude?.model) },
+  };
+}
+export function saveAI(a) { try { localStorage.setItem(AI_KEY, JSON.stringify(a)); return true; } catch { return false; } }
+export function wipe() { localStorage.removeItem(KEY); localStorage.removeItem(AI_KEY); }
