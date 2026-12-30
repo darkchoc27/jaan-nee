@@ -90,6 +90,8 @@ label.check input { width: 22px; height: 22px; accent-color: var(--go); flex: no
 .remind button { background: #fff; color: #3a2a00; }
 .remind button.go { background: #14532d; color: #fff; }
 
+.online { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 4px; display: grid; gap: 10px; }
+
 /* รายการที่กำลังบันทึก */
 .item { padding: 14px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .item:first-child { border-top: 0; }

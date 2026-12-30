@@ -1,12 +1,14 @@
-import { FOODS } from './foods.js?v=2';
+import { FOODS } from './foods.js?v=3';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=3';
+import { searchOnline } from './off.js?v=3';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
   normalize, parseText, toGrams, search,
-} from './core.js?v=2';
+} from './core.js?v=3';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=2';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=2';
+} from './ai.js?v=3';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=3';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,12 +23,19 @@ let mode = 'type', browse = { q: '', group: 'ทั้งหมด' };
 const freshDraft = () => ({ text: '', items: [], unknown: [], questions: [], meal: mealNow(), photo: null, note: '', busy: false, error: '', scanned: false });
 let draft = freshDraft();
 
-const foods = () => [...db.custom, ...FOODS];
+const foods = () => { const mine = new Set(db.custom.map((f) => f.id)); return [...db.custom, ...FOODS, ...PRODUCTS.filter((f) => !mine.has(f.id))]; };
 let foodCache = { n: -1, list: [] };
 function allFoods() { // คงตัวแปรเดิมไว้ให้ดัชนีค้นหาใช้ซ้ำได้
   if (foodCache.src !== db.custom || foodCache.n !== db.custom.length) foodCache = { src: db.custom, n: db.custom.length, list: foods() };
   return foodCache.list;
 }
+function groupFoods(g) { // แยกรายการตามหมวดก่อนค้น ผลของหมวดนั้นจะได้ไม่โดนหมวดอื่นเบียด
+  const all = allFoods();
+  if (g === 'ทั้งหมด') return all;
+  foodCache.groups ??= {};
+  return foodCache.groups[g] ??= all.filter((f) => f.group === g);
+}
+const labelDate = (m) => new Date(m + '-15T12:00').toLocaleDateString('th-TH', { month: 'short', year: '2-digit' });
 function mealNow() { const h = new Date().getHours(); return h < 10 ? 'เช้า' : h < 15 ? 'กลางวัน' : h >= 17 && h < 21 ? 'เย็น' : 'ของว่าง'; }
 function ageOf(born) { const [y, m, d] = born.split('-').map(Number), t = new Date(); return t.getFullYear() - y - (t.getMonth() + 1 < m || (t.getMonth() + 1 === m && t.getDate() < d) ? 1 : 0); }
 const goals = () => goalsFor({ ...db.profile, age: ageOf(db.profile.born) });
@@ -160,21 +169,31 @@ function typeView() {
     <div id="unknown" class="stack">${unknownView()}</div>`;
 }
 function unknownView() {
-  return draft.unknown.map((u, i) => `<div class="stack"><p>ไม่พบ “${esc(u.text)}” ในฐานข้อมูล${u.suggestions.length ? ' หมายถึงเมนูไหน' : ''}</p>
+  return draft.unknown.map((u, i) => `<div class="stack"><p>${u.shop && u.suggestions.length ? `“${esc(u.text)}” คือรายการไหน` : `ไม่พบ “${esc(u.text)}” ในฐานข้อมูล${u.suggestions.length ? ' หมายถึงเมนูไหน' : ''}`}</p>
     <div class="wrap">${u.suggestions.map((f) => `<button class="chip" data-a="pick-suggest" data-i="${i}" data-v="${esc(f.id)}">${esc(f.th)}</button>`).join('')}<button class="chip" data-a="custom" data-v="${esc(u.text)}">เพิ่มเมนูนี้เอง</button></div></div>`).join('');
 }
 function browseList() {
-  const all = allFoods();
-  const list = (browse.q ? search(browse.q, all, 30) : all).filter((f) => browse.group === 'ทั้งหมด' || f.group === browse.group);
-  if (!list.length) return `<p class="soft">ไม่พบเมนูนี้</p><button data-a="custom" data-v="${esc(browse.q)}">เพิ่มเมนูเอง</button>`;
-  const shown = list.slice(0, browse.all ? 400 : 12);
-  return shown.map((f) => `<button class="entry" data-a="add-food" data-v="${esc(f.id)}"><span>${esc(f.th)}<small>${f.en ? esc(f.en) + ' · ' : ''}1 ${esc(f.units[0].name)} (${f.units[0].g} g)</small></span><b class="num">${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')}</b></button>`).join('')
-    + (list.length > shown.length ? `<button class="link" data-a="browse-all">ดูทั้งหมด ${list.length} รายการ</button>` : '');
+  const all = groupFoods(browse.group), list = browse.q ? search(browse.q, all, 40) : all;
+  if (!list.length) return `<p class="soft">ไม่พบเมนูนี้ในแอป</p><button data-a="custom" data-v="${esc(browse.q)}">เพิ่มเมนูเอง</button>${onlineView()}`;
+  const shown = list.slice(0, browse.n || 12);
+  return shown.map((f) => foodRow(f, 'add-food', f.id)).join('')
+    + (list.length > shown.length ? `<button class="link" data-a="browse-all">ดูเพิ่ม (แสดง ${shown.length} จาก ${list.length.toLocaleString('en-US')})</button>` : '') + onlineView();
+}
+function foodRow(f, action, value) {
+  return `<button class="entry" data-a="${action}" data-v="${esc(value)}"><span>${esc(f.th)}<small>${f.en ? esc(f.en) + ' · ' : ''}1 ${esc(f.units[0].name)} (${f.units[0].g} g)${f.label ? ' · ฉลาก ' + labelDate(f.label) : ''}</small></span><b class="num">${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')}</b></button>`;
+}
+// ค้นฉลากสดจาก Open Food Facts เมื่อผู้ใช้กดเท่านั้น
+let online = { q: '' };
+function onlineView() {
+  if (!browse.q.trim()) return '';
+  const o = online.q === browse.q ? online : {};
+  return `<div class="online">${o.busy ? '<p class="busy" role="status">กำลังค้นฉลากออนไลน์</p>' : o.foods ? `<h3>${o.foods.length ? 'จากฉลากออนไลน์' : o.found ? 'เจอสินค้า แต่ฉลากกรอกไม่ครบหรือตัวเลขขัดกัน จึงไม่นำมาใช้' : 'ไม่พบในฐานข้อมูลฉลากออนไลน์'}</h3>${o.foods.length ? `<div>${o.foods.map((f, i) => foodRow(f, 'add-online', i)).join('')}</div>` : '<p class="soft">กด “เพิ่มเมนูเอง” แล้วกรอกตามฉลากบนซองได้</p>'}`
+    : `${o.error ? `<p class="msg over" role="alert">${esc(o.error)}</p>` : ''}<button data-a="online">ค้นฉลากล่าสุดออนไลน์</button><p class="soft">ของออกใหม่ที่ยังไม่มีในแอป ใส่ชื่อหรือเลขใต้บาร์โค้ดก็ได้</p>`}</div>`;
 }
 function browseView() {
   const gs = ['ทั้งหมด', 'ไทย', 'อินเดีย', 'วัตถุดิบ', ...(db.custom.length ? ['ของฉัน'] : [])];
   return `<div class="row"><h2 class="grow">เลือกจากฐานข้อมูล</h2><button data-a="custom" data-v="">เพิ่มเมนูเอง</button></div>
-    <input id="bq" type="search" value="${esc(browse.q)}" placeholder="ค้นหาเมนู" aria-label="ค้นหาเมนู">
+    <input id="bq" type="search" value="${esc(browse.q)}" placeholder="ชื่อเมนู ยี่ห้อ หรือเลขบาร์โค้ด" aria-label="ค้นหาเมนู">
     <div class="wrap">${gs.map((x) => `<button class="chip" data-a="group" data-v="${x}" aria-pressed="${browse.group === x}">${x}</button>`).join('')}</div><div id="blist">${browseList()}</div>`;
 }
 function photoView() {
@@ -198,7 +217,7 @@ function itemRow(x) {
   return `<div class="item" data-id="${x.id}"><div class="row"><button class="name grow" data-a="swap" data-id="${x.id}" aria-label="${esc(f.th)} แตะเพื่อเปลี่ยนเมนู">${esc(f.th)}</button><b class="num" data-kcal="${x.id}">${fmt(f.per100.kcal * x.grams / 100, 'kcal')} kcal</b></div>
     <div class="amount"><button class="icon" data-a="step" data-id="${x.id}" data-v="-1" aria-label="ลดปริมาณ">−</button><input data-qty="${x.id}" ${NUM} value="${r2(x.qty)}" aria-label="ปริมาณ ${esc(f.th)}"><button class="icon" data-a="step" data-id="${x.id}" data-v="1" aria-label="เพิ่มปริมาณ">+</button>
       <select data-unit="${x.id}" aria-label="หน่วย">${us.map((u) => `<option ${u === x.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select><button class="icon danger" data-a="drop" data-id="${x.id}" aria-label="ลบ ${esc(f.th)}">✕</button></div>
-    <small><span data-g="${x.id}">${Math.round(x.grams)}</span> กรัม${f.estimated ? ' · <span class="est">ไม่มีในฐานข้อมูล ใช้ค่าที่ AI ประเมิน</span>' : ''}${x.confidence === 'low' ? ' · <span class="est">AI ไม่แน่ใจ ตรวจปริมาณอีกครั้ง</span>' : ''}${x.guessed ? ' · <span class="est">หน่วยนี้เป็นการกะ ตรวจน้ำหนักอีกครั้ง</span>' : ''}</small></div>`;
+    <small><span data-g="${x.id}">${Math.round(x.grams)}</span> กรัม${f.estimated ? ' · <span class="est">ไม่มีในฐานข้อมูล ใช้ค่าที่ AI ประเมิน</span>' : ''}${f.missing?.length ? ` · <span class="est">ฉลากไม่ระบุ${f.missing.map((k) => LABEL[k]).join(' ')} จึงนับเป็น 0</span>` : ''}${x.confidence === 'low' ? ' · <span class="est">AI ไม่แน่ใจ ตรวจปริมาณอีกครั้ง</span>' : ''}${x.guessed ? ' · <span class="est">หน่วยนี้เป็นการกะ ตรวจน้ำหนักอีกครั้ง</span>' : ''}</small></div>`;
 }
 function totalView() {
   const g = goals(), t = sum(active().map((x) => nutrientsFor(x.food, x.grams))), before = dayTotal(day), budget = { ...g, kcal: g.kcal + bonus(day) };
@@ -289,7 +308,8 @@ function settingsView() {
       <div class="two"><button data-a="backup">สำรองข้อมูล</button><button data-a="restore">กู้คืน</button></div><input type="file" id="restore" accept=".json,application/json">
       <button class="danger" data-a="wipe">ลบข้อมูลทั้งหมด</button></section>
     ${db.custom.length ? `<section class="stack"><h2>เมนูที่เพิ่มเอง</h2><div>${db.custom.map((f) => `<div class="row"><p class="grow">${esc(f.th)} <small>${fmt(f.per100.kcal, 'kcal')} kcal/100 g</small></p><button class="icon danger" data-a="custom-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.th)}">✕</button></div>`).join('')}</div></section>` : ''}
-    <section><p class="soft">ค่าอาหาร ${FOODS.length} รายการเป็นค่าประมาณจากสูตรทั่วไป แต่ละร้านต่างกันได้มาก โดยเฉพาะน้ำมัน น้ำตาล และโซเดียม ค่าน้ำตาลเป็นน้ำตาลทั้งหมด รวมที่มีตามธรรมชาติในผลไม้และนม แอปนี้ไม่ใช่คำแนะนำทางการแพทย์</p></section>`;
+    <section><p class="soft">ค่าอาหาร ${FOODS.length} รายการเป็นค่าประมาณจากสูตรทั่วไป แต่ละร้านต่างกันได้มาก โดยเฉพาะน้ำมัน น้ำตาล และโซเดียม ค่าน้ำตาลเป็นน้ำตาลทั้งหมด รวมที่มีตามธรรมชาติในผลไม้และนม แอปนี้ไม่ใช่คำแนะนำทางการแพทย์</p>
+      <p class="soft" style="margin-top:10px">อาหารและเครื่องดื่มในเซเว่นและร้านสะดวกซื้อ ${PRODUCTS.length.toLocaleString('en-US')} รายการ มาจากฉลากที่อาสาสมัครกรอกใน <a href="https://th.openfoodfacts.org" target="_blank" rel="noopener noreferrer">Open Food Facts</a> (สัญญาอนุญาต <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL</a>) อัปเดต ${new Date(PRODUCTS_DATE + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} ถ้าไม่ตรงกับซองจริง ให้เชื่อซอง</p></section>`;
 }
 
 /* ---------- แผ่นด้านล่าง ---------- */
@@ -377,9 +397,20 @@ const act = {
     render(); toast('เพิ่มเมนูแล้ว');
   },
   'custom-del': (d) => { const old = db.custom; db.custom = old.filter((f) => f.id !== d.v); commit(); render(); toast('ลบเมนูแล้ว', () => { db.custom = old; commit(); render(); }); },
-  group: (d) => { browse.group = d.v; browse.all = false; $('#browse').innerHTML = browseView(); },
-  'browse-all': () => { browse.all = true; $('#blist').innerHTML = browseList(); },
+  group: (d) => { browse.group = d.v; browse.n = 0; $('#browse').innerHTML = browseView(); },
+  'browse-all': () => { browse.n = (browse.n || 12) + 100; $('#blist').innerHTML = browseList(); },
   'add-food': (d) => { const f = allFoods().find((x) => x.id === d.v); addFood(f); refreshDraft(); toast(`เพิ่ม${f.th}แล้ว`); $('#draft').scrollIntoView({ block: 'start' }); },
+  online: async () => {
+    const q = browse.q, mine = online = { q, busy: true }, show = () => { if (online === mine && browse.q === q && $('#blist')) $('#blist').innerHTML = browseList(); };
+    show();
+    try { Object.assign(mine, await searchOnline(q), { busy: false }); } catch (e) { mine.busy = false; mine.error = e.message; }
+    show();
+  },
+  'add-online': (d) => { // เก็บไว้ใน "ของฉัน" ครั้งหน้าใช้ได้เลยไม่ต้องค้นใหม่
+    const f = { ...online.foods[d.v], group: 'ของฉัน' };
+    db.custom = [...db.custom.filter((x) => x.id !== f.id), f]; commit();
+    addFood(f); refreshDraft(); $('#browse').innerHTML = browseView(); toast(`เพิ่ม${f.th}แล้ว`); $('#draft').scrollIntoView({ block: 'start' });
+  },
   'add-more': () => pickSheet(null),
   swap: (d) => pickSheet(d.id),
   pick: (d) => {

@@ -1,5 +1,5 @@
 // ส่วนคำนวณล้วน ๆ ไม่แตะหน้าจอ และไม่ใช้ AI
-import { NUTRIENTS } from './foods.js?v=2';
+import { NUTRIENTS } from './foods.js?v=3';
 
 export const LABEL = {
   kcal: 'แคลอรี่', protein: 'โปรตีน', carb: 'คาร์บ', fat: 'ไขมัน',
@@ -111,6 +111,7 @@ export function normalize(s) {
     .replace(/[\u200b-\u200d\ufeff]/g, '')
     .replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d)))
     .replace(/เเ/g, 'แ').replace(/ํา/g, 'ำ')
+    .replace(/กระเพรา|คะเพรา|กะเพราะ/g, 'กะเพรา').replace(/แซนด?์?วิ[ชส]/g, 'แซนวิช') // คำที่สะกดกันหลายแบบ
     .replace(/½/g, '1/2').replace(/¼/g, '1/4').replace(/¾/g, '3/4')
     .replace(/[ \t\u00a0]+/g, ' ');
 }
@@ -119,7 +120,7 @@ const WORDNUM = { หนึ่ง: 1, สอง: 2, สาม: 3, สี่: 4, 
 const GRAM = { กิโลกรัม: 1000, กรัม: 1, กก: 1000, มิลลิลิตร: 1, มล: 1, kg: 1000, ml: 1, g: 1, ก: 1 };
 const GENERIC = { ช้อนโต๊ะ: 15, ช้อนชา: 5, ช้อน: 15, ทัพพี: 60, ถ้วย: 200, ชาม: 400, จาน: 300, แก้ว: 250 };
 const PIECE = ['ชิ้น', 'แผ่น', 'ลูก', 'ฟอง', 'ใบ', 'อัน', 'ตัว', 'ไม้', 'เม็ด', 'ก้อน', 'ม้วน', 'หัว', 'ฝัก'];
-const CONTAINER = ['ซอง', 'ห่อ', 'ถุง', 'กล่อง', 'กระป๋อง', 'ขวด', 'กำมือ', 'สกู๊ป', 'หลอด', 'คู่', 'จับ', 'ชามเล็ก'];
+const CONTAINER = ['ซอง', 'ห่อ', 'ถุง', 'กล่อง', 'กระป๋อง', 'ขวด', 'กำมือ', 'สกู๊ป', 'หลอด', 'คู่', 'จับ', 'ชามเล็ก', 'แพ็ก', 'แพ็ค', 'ถาด'];
 const ALL_UNITS = [...new Set([...Object.keys(GENERIC), ...PIECE, ...CONTAINER])].sort((a, b) => b.length - a.length);
 const GRAM_KEYS = Object.keys(GRAM).sort((a, b) => b.length - a.length);
 const SIZES = { พิเศษ: 1.3, ใหญ่: 1.3, เล็ก: 0.7 };
@@ -175,6 +176,11 @@ export function toGrams(food, amount) {
   const done = (name, g, guessed) => ({ qty: qty * size, unit: name, grams: qty * size * g, guessed });
   const own = food.units.find((u) => u.name === unit.name) || (unit.name === 'ช้อน' && food.units.find((u) => u.name === 'ช้อนโต๊ะ'));
   if (own) return done(own.name, own.g);
+  // สินค้าสำเร็จรูป: 1 กล่อง/ขวด/ห่อ หมายถึงทั้งแพ็ก
+  if (food.pack && (CONTAINER.includes(unit.name) || ['จาน', 'ชาม', 'ถ้วย', 'แก้ว'].includes(unit.name))) {
+    const whole = food.units.find((u) => u.name === 'แพ็ก' || u.name === 'ขวด') || first;
+    return done(whole.name, whole.g);
+  }
   if (PIECE.includes(unit.name)) {
     const p = food.units.find((u) => PIECE.includes(u.name));
     if (p) return done(p.name, p.g);
@@ -189,8 +195,9 @@ function indexOf(foods) {
   if (!ix) {
     ix = [];
     for (const f of foods) {
-      const names = [f.th, ...(f.alias || []), ...(f.en ? f.en.split('/') : [])];
-      for (const n of names) { const k = normalize(n).trim(); if (k) ix.push([k, f]); }
+      const own = [f.th, ...(f.alias || [])], names = [...own, ...(f.en ? f.en.split('/') : [])];
+      // ชื่ออังกฤษของสินค้ามักเป็นคำกว้าง ๆ เช่น Peanuts จึงใช้ค้นหาได้ แต่ไม่ใช้จับคู่อัตโนมัติ
+      names.forEach((n, i) => { const k = normalize(n).trim(); if (k) ix.push([k, f, null, !(f.pack && i >= own.length)]); });
     }
     ix.sort((a, b) => b[0].length - a[0].length); // ชื่อยาวก่อน
     indexCache.set(foods, ix);
@@ -199,7 +206,7 @@ function indexOf(foods) {
 }
 
 function matchFood(s, foods) {
-  for (const [k, f] of indexOf(foods)) if (s.startsWith(k)) return { food: f, len: k.length };
+  for (const [k, f, , exact] of indexOf(foods)) if (exact && s.startsWith(k)) return { food: f, len: k.length };
   return null;
 }
 
@@ -210,6 +217,13 @@ function endsClean(rest, foods) {
   return !!matchFood(rest, foods);
 }
 
+const SHOP = /^([^\s,;+\n\d(]{2,})\s*(?:เซเว่นอีเลฟเว่น|เซเว่น|เซเวน|7-eleven|7-?11)/;
+const shopCache = new WeakMap();
+function shopFoods(foods) {
+  if (!shopCache.has(foods)) shopCache.set(foods, foods.filter((f) => f.seven));
+  return shopCache.get(foods);
+}
+
 export function parseText(text, foods) {
   const s = normalize(text);
   const items = [], unknown = [];
@@ -217,6 +231,16 @@ export function parseText(text, foods) {
   while (i < s.length) {
     const rest = s.slice(i);
     const hit = matchFood(rest, foods); // before connectors, or the noodle dish starting with one is lost
+    // "ข้าวผัดหมู เซเว่น" มีหลายสูตรหลายขนาด จึงให้เลือกจากรายการแทนการเดา
+    const shop = rest.match(SHOP);
+    if (shop && shop[0].length > (hit?.len || 0)) {
+      i += shop[0].length;
+      const amount = readAmount(s.slice(i));
+      if (amount) i += amount.len;
+      unknown.push({ text: shop[0], shop: true,amount: amount || pending, suggestions: search(shop[1], shopFoods(foods), 6) });
+      pending = null;
+      continue;
+    }
     const c = !hit && rest.match(CONNECT);
     if (c) { i += c[0].length; continue; }
 
@@ -255,14 +279,17 @@ function bigrams(s) {
 export function search(q, foods, limit = 20) {
   const k = normalize(q).trim();
   if (!k) return [];
+  const code = k.replace(/[\s-]/g, '');
+  if (/^\d{8,14}$/.test(code)) return foods.filter((f) => f.id === 'off:' + code);
   const qb = bigrams(k), best = new Map();
-  for (const [name, f] of indexOf(foods)) {
+  for (const row of indexOf(foods)) {
+    const [name, f] = row;
     let score;
     if (name === k) score = 3;
     else if (name.startsWith(k)) score = 2 + k.length / name.length / 2;
     else if (name.includes(k)) score = 1.5 + k.length / name.length / 2;
     else {
-      const nb = bigrams(name); let hit = 0;
+      const nb = row[2] ||= bigrams(name); let hit = 0;
       for (const b of qb) if (nb.has(b)) hit++;
       score = qb.size + nb.size ? 2 * hit / (qb.size + nb.size) : 0;
     }

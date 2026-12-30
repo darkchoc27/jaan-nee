@@ -1,5 +1,5 @@
 // เก็บข้อมูลในเครื่องนี้เท่านั้น (localStorage)
-import { NUTRIENTS } from './foods.js?v=2';
+import { NUTRIENTS } from './foods.js?v=3';
 
 const KEY = 'jaan-nee.v1';
 const AI_KEY = 'jaan-nee.ai'; // แยก API key ออกจากไดอารี่ เพื่อไม่ให้ติดไปกับไฟล์สำรอง
@@ -35,7 +35,7 @@ export function clean(raw) {
     health: days(raw?.health, (v) => ({ steps: n(v?.steps, 2e5), active: n(v?.active, 1e4), exercise: n(v?.exercise, 1440) })),
     weights: days(raw?.weights, (v) => n(v, 400)),
     favs: (Array.isArray(raw?.favs) ? raw.favs : []).map((f) => ({ id: s(f?.id, 40) || newId(), name: s(f?.name) || 'เมนูโปรด', items: (Array.isArray(f?.items) ? f.items : []).map(cleanEntry) })).filter((f) => f.items.length),
-    custom: (Array.isArray(raw?.custom) ? raw.custom : []).map((f) => ({ id: s(f?.id, 80) || 'my:' + newId(), th: s(f?.th), en: '', alias: [], group: 'ของฉัน', per100: nut(f?.per100), units: units(f?.units) })).filter((f) => f.th && f.units.length),
+    custom: (Array.isArray(raw?.custom) ? raw.custom : []).map((f) => ({ id: s(f?.id, 80) || 'my:' + newId(), th: s(f?.th), en: '', alias: [], group: 'ของฉัน', per100: nut(f?.per100), units: units(f?.units), missing: (Array.isArray(f?.missing) ? f.missing : []).filter((k) => NUTRIENTS.includes(k)), label: /^\d{4}-\d{2}$/.test(f?.label) ? f.label : '', pack: !!f?.pack })).filter((f) => f.th && f.units.length),
   };
 }
 
