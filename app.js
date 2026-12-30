@@ -1,17 +1,17 @@
-import { FOODS } from './foods.js?v=10';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=10';
-import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=10';
-import { searchOnline } from './off.js?v=10';
+import { FOODS } from './foods.js?v=11';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=11';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=11';
+import { searchOnline } from './off.js?v=11';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
-  normalize, parseText, toGrams, search, setFood, applyFix, readLabel, refit, pastMeals, fitting,
-} from './core.js?v=10';
+  normalize, parseText, toGrams, search, setFood, applyFix, readLabel, refit, pastMeals, fitting, verdict, weekReport, topSources,
+} from './core.js?v=11';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=10';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=10';
-import { BACKEND } from './config.js?v=10';
-import { createBackend, STATS_KEY } from './backend.js?v=10';
+} from './ai.js?v=11';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=11';
+import { BACKEND } from './config.js?v=11';
+import { createBackend, STATS_KEY } from './backend.js?v=11';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -170,9 +170,9 @@ function tray(t, g, extra = 0, still = false) {
     <text x="122" y="132" font-size="42" font-weight="700" fill="${over ? '#c2321c' : '#14532d'}">${fmt(Math.abs(left), 'kcal')}</text><text x="122" y="154" font-size="14" fill="#3d5245">kcal</text>
     ${bowl('protein', 43, 1)}${bowl('carb', 116, 2)}${bowl('fat', 189, 3)}</svg>`;
 }
-function bar(k, v, goal) {
+function bar(k, v, goal, look) {
   const more = k === 'fiber' || k === 'protein' || k === 'carb', over = !more && v > goal;
-  return `<div class="bar ${over ? 'over' : ''}"><b>${LABEL[k]}</b><span class="num">${fmt(v, k)} / ${fmt(goal, k)} ${UNIT[k]}</span><i style="--w:${Math.min(100, v / goal * 100).toFixed(1)}%"></i></div>`;
+  return `<div class="bar ${look ?? (over ? 'over' : '')}"><b>${LABEL[k]}</b><span class="num">${fmt(v, k)} / ${fmt(goal, k)} ${UNIT[k]}</span><i style="--w:${Math.min(100, v / goal * 100).toFixed(1)}%"></i></div>`;
 }
 const amountText = (e) => (e.unit === 'กรัม' ? `${fmt(e.grams, 'kcal')} กรัม` : `${r2(e.qty)} ${e.unit} (${Math.round(e.grams)} g)`);
 function backupBar() {
@@ -347,15 +347,52 @@ function weightChart() {
     ${pts.length <= 20 ? pts.map(([k, v]) => `<circle cx="${x(k)}" cy="${y(v)}" r="4" fill="var(--good)"/>`).join('') : ''}
     <text x="${L}" y="${H - 4}">${dateText(pts[0][0])}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${dateText(pts.at(-1)[0])}</text></svg>`;
 }
+/* สรุปสารอาหาร 7 วัน */
+const week7 = () => weekReport(db.logs, goals(), dayKey(), bonus);
+function weekBars(key, days, goalOf) { // days: { k, logged, n }
+  const max = Math.max(...days.map((d) => Math.max(d.n[key], goalOf(d)))) * 1.05, now = dayKey();
+  return `<div class="week">${days.map((d) => { const v = d.n[key], is = d.logged ? verdict(key, v, goalOf(d)) : ''; // วันนี้ยังไม่จบ จึงไม่บอกว่าขาด
+    return `<div class="${is === 'short' && d.k === now ? '' : is} ${d.k === now ? 'now' : ''}"><span class="num">${d.logged ? (v >= 10 ? Math.round(v) : fmt(v, key)) : ''}</span><i style="--h:${(v / max * 100).toFixed(1)}%" ${d.logged ? '' : 'hidden'}></i><span style="grid-row:3">${d.k === now ? 'วันนี้' : new Date(d.k + 'T12:00').toLocaleDateString('th-TH', { weekday: 'narrow' })}</span></div>`; }).join('')}</div>`;
+}
+// ผลของสารอาหาร 1 ตัว: เกินหรือขาดเฉลี่ยวันละเท่าไร และเป็นกี่วัน
+function weekLine(r, k) {
+  const shown = (v) => (v >= 10 || k === 'kcal' || k === 'sodium' ? Math.round(v) : Math.round(v * 10) / 10), gap = Math.abs(shown(r.avg[k]) - shown(r.goal[k]));
+  const is = gap ? verdict(k, r.avg[k], r.goal[k]) : 'ok', amount = `${fmt(gap, k)} ${UNIT[k]}`;
+  const days = [r.over[k] && `เกิน ${r.over[k]}`, r.short[k] && `ขาด ${r.short[k]}`].filter(Boolean).join(' และ');
+  const main = is === 'over' ? `<b class="t-over">เกินวันละ ${amount}</b>` : is === 'short' ? `<b class="t-short">ขาดวันละ ${amount}</b>`
+    : `<b class="t-ok">${!gap ? 'พอดีเป้า' : r.avg[k] > r.goal[k] ? 'ถึงเป้าแล้ว' : `${verdict(k, 0, 1) === 'ok' ? 'ไม่เกิน' : 'ใกล้เป้า'} ต่ำกว่าเป้าวันละ ${amount}`}</b>`;
+  return { is, text: `${main}${days ? ` · ${days} จาก ${r.logged} วัน` : ''}` };
+}
+const changeText = (c) => (c === null ? '' : Math.abs(c) < 5 ? 'พอ ๆ กับสัปดาห์ก่อน' : `${c > 0 ? 'มากกว่า' : 'น้อยกว่า'}สัปดาห์ก่อน ${Math.abs(c)}%`);
+// รายการที่ฉลากไม่ได้บอกสารอาหารตัวนี้ จึงถูกนับเป็น 0
+const blanks = (list, k) => { const by = new Map(allFoods().filter((f) => f.missing?.includes(k)).map((f) => [f.id, f])); return list.filter((e) => sameFood(e.name, by.get(e.foodId))).length; };
+function weekView(r) {
+  if (!r.logged) return '<section class="stack"><h2>สารอาหาร 7 วัน</h2><p class="soft">จดอาหารไว้ พรุ่งนี้จะเริ่มเห็นค่าเฉลี่ยตรงนี้</p></section>';
+  const keys = Object.keys(LABEL), line = Object.fromEntries(keys.map((k) => [k, weekLine(r, k)]));
+  const names = (is) => keys.filter((k) => line[k].is === is).map((k) => `<span class=nb>${LABEL[k]}</span>`).join(' · ');
+  return `<section class="stack"><div><h2>สารอาหาร 7 วัน</h2><p class="soft">เฉลี่ยต่อวันจาก ${r.logged} วันที่จด ไม่รวมวันนี้${r.logged < 3 ? ' จดหลายวันขึ้นจะแม่นขึ้น' : ''}</p></div>
+    <dl class="sums">${[['over', 'เกิน'], ['short', 'ขาด'], ['ok', 'อยู่ในเป้า']].map(([is, t]) => `<div><dt class="t-${is}">${t}</dt><dd>${names(is) || 'ไม่มี'}</dd></div>`).join('')}</dl>
+    <p class="soft">แตะแต่ละตัวเพื่อดูว่ามาจากเมนูไหน</p>
+    <div class="nuts">${keys.map((k) => `<button class="tap" data-a="week-of" data-v="${k}">${bar(k, r.avg[k], r.goal[k], line[k].is)}<small>${line[k].text}${r.change[k] === null ? '' : `<br>${changeText(r.change[k])}`}</small></button>`).join('')}</div>
+    <p class="soft">วันที่จดไม่ครบจะทำให้ค่าเฉลี่ยต่ำกว่าที่กินจริง</p></section>`;
+}
+function weekSheet(k) {
+  const r = week7(), top = topSources(r.entries, k), n = blanks(r.entries, k), s = weekLine(r, k);
+  open(`${LABEL[k]} 7 วัน`, `<p class="num">เฉลี่ยวันละ <b>${fmt(r.avg[k], k)} ${UNIT[k]}</b> จากเป้า ${fmt(r.goal[k], k)} ${UNIT[k]}<br>${s.text}</p>
+    ${weekBars(k, r.days, (d) => (k === 'kcal' ? d.kcalGoal : r.goal[k]))}
+    ${r.over[k] || r.short[k] ? `<p class="soft">${[r.over[k] && 'แท่งสีแดงคือวันที่เกินเป้า', r.short[k] && 'แท่งสีเหลืองคือวันที่ได้ไม่ถึง 90% ของเป้า'].filter(Boolean).join('<br>')}</p>` : ''}
+    ${n ? `<p class="msg warn">มี ${n} รายการที่ฉลากไม่ได้บอก${LABEL[k]} ค่าจริงอาจสูงกว่านี้</p>` : ''}
+    <div><h3>มาจากเมนูไหนมากที่สุด</h3>${top.map((x) => `<div class="entry"><span>${esc(x.name)}<small class="num">กิน ${x.n} ครั้ง รวม ${fmt(x.v, k)} ${UNIT[k]}</small></span><b class="num">${Math.round(x.share * 100)}%</b></div>`).join('') || `<p class="soft">เมนูที่จดไว้ไม่มี${LABEL[k]}</p>`}</div>`);
+}
 function progressView() {
-  const g = goals(), today = dayKey(), week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
-  const data = week.map((k) => ({ k, v: dayTotal(k).kcal, goal: g.kcal + bonus(k) })), logged = data.filter((d) => d.v), max = Math.max(g.kcal, ...data.map((d) => d.v)) * 1.05;
+  const today = dayKey(), r = week7(), now = { k: today, logged: !!db.logs[today]?.length, n: dayTotal(today), kcalGoal: goals().kcal + bonus(today) };
   const p = db.profile, first = Object.keys(db.weights).sort()[0], start = first ? db.weights[first] : p.weight, diff = r2(start - p.weight), st = streakOf(db.logs, today);
   return `<section class="top"><h1>${diff > 0 ? `ลดไปแล้ว ${diff} กก.` : 'ความคืบหน้า'}</h1></section>
     <section class="stack"><div class="row"><div class="grow"><h2>น้ำหนัก</h2><p class="num">ตอนนี้ ${p.weight} กก. ${p.weight > p.target ? `อีก ${r2(p.weight - p.target)} กก. ถึงเป้า` : 'ถึงเป้าแล้ว'}</p></div><button class="go" data-a="weigh">บันทึกน้ำหนัก</button></div>${weightChart()}</section>
-    <section class="stack band"><div><h2>แคลอรี่ 7 วัน</h2><p class="num">${logged.length ? `เฉลี่ย ${fmt(logged.reduce((a, d) => a + d.v, 0) / logged.length, 'kcal')} จากเป้า ${fmt(g.kcal, 'kcal')} kcal` : 'ยังไม่มีข้อมูล'}</p></div>
-      <div class="week">${data.map((d) => `<div class="${d.v > d.goal ? 'over' : ''}"><span class="num">${d.v ? Math.round(d.v) : ''}</span><i style="--h:${(d.v / max * 100).toFixed(1)}%"></i><span>${new Date(d.k + 'T12:00').toLocaleDateString('th-TH', { weekday: 'narrow' })}</span></div>`).join('')}</div></section>
-    <section class="stack"><h2>บันทึกต่อเนื่อง ${st} วัน</h2><p class="soft">${st ? 'บันทึกอย่างน้อย 1 รายการต่อวันเพื่อให้ต่อเนื่อง' : 'บันทึกอาหารวันนี้เพื่อเริ่มนับ'}</p></section>`;
+    <section class="stack band"><div><h2>แคลอรี่ 7 วัน</h2><p class="num">${r.logged ? `เฉลี่ย ${fmt(r.avg.kcal, 'kcal')} จากเป้า ${fmt(r.goal.kcal, 'kcal')} kcal (ไม่รวมวันนี้)` : now.logged ? 'ค่าเฉลี่ยจะเริ่มพรุ่งนี้' : 'ยังไม่มีข้อมูล'}</p></div>
+      ${weekBars('kcal', [...r.days, now], (d) => d.kcalGoal)}${r.logged ? '<p class=soft>สีแดงคือเกินเป้า สีเหลืองคือได้ไม่ถึง 90% ของเป้า</p>' : ''}</section>
+    ${weekView(r)}
+    <section class="stack band"><h2>บันทึกต่อเนื่อง ${st} วัน</h2><p class="soft">${st ? 'บันทึกอย่างน้อย 1 รายการต่อวันเพื่อให้ต่อเนื่อง' : 'บันทึกอาหารวันนี้เพื่อเริ่มนับ'}</p></section>`;
 }
 
 /* ---------- ตั้งค่า ---------- */
@@ -443,7 +480,7 @@ function sourcesOf(f, seen = new Set()) {
 async function sourceSheet(f) {
   open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
   const mine = $('#sheet-title');
-  try { INFO ??= (await import('./restaurants-info.js?v=10')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  try { INFO ??= (await import('./restaurants-info.js?v=11')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
   if (!mine.isConnected || !sheet.open) return;
   const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
   open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}
@@ -683,6 +720,7 @@ const act = {
   wipe: () => ask('ลบข้อมูลทั้งหมด', 'ไดอารี่ น้ำหนัก เมนูโปรด และ API key ในเครื่องนี้จะหายไปและกู้คืนไม่ได้ ถ้ายังไม่ได้สำรอง', 'ลบทั้งหมด', () => { wipe(); localStorage.removeItem(STATS_KEY); location.reload(); }),
   confirm: () => { sheet.close(); onConfirm?.(); },
   close: () => sheet.close(),
+  'week-of': (d) => weekSheet(d.v),
 };
 document.addEventListener('click', (ev) => {
   if (ev.target === sheet) { sheet.close(); return; }

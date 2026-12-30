@@ -1,5 +1,5 @@
 // เก็บข้อมูลในเครื่องนี้เท่านั้น (localStorage)
-import { NUTRIENTS } from './foods.js?v=10';
+import { NUTRIENTS } from './foods.js?v=11';
 
 const KEY = 'jaan-nee.v1';
 const AI_KEY = 'jaan-nee.ai'; // แยก API key ออกจากไดอารี่ เพื่อไม่ให้ติดไปกับไฟล์สำรอง

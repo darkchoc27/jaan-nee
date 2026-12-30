@@ -121,10 +121,19 @@ ol { margin: 0; padding-inline-start: 22px; display: grid; gap: 12px; }
 /* กราฟ */
 .chart { width: 100%; display: block; overflow: visible; }
 .chart text { font-family: inherit; font-size: 13px; fill: var(--soft); }
-.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; height: 170px; position: relative; }
+.week { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; height: 170px; position: relative; }
 .week div { display: grid; grid-template-rows: 20px 1fr 22px; text-align: center; font-size: 13px; color: var(--soft); }
 .week i { align-self: end; height: var(--h); background: var(--good); border-radius: 6px 6px 0 0; min-height: 2px; }
 .week .over i { background: var(--chili); }
+.week .short i, .bar.short i::before { background: var(--turmeric); }
+.bar.short .num { color: var(--warn); font-weight: 600; }
+.t-over { color: var(--chili); } .t-short { color: var(--warn); } .t-ok { color: var(--good); }
+.sums { margin: 0; display: grid; gap: 8px; }
+.sums div { display: grid; grid-template-columns: 84px 1fr; gap: 10px; } .sums dt { font-weight: 700; } .sums dd { margin: 0; }
+.week .now i { opacity: .45; }
+.nuts { display: grid; }
+.tap { display: grid; gap: 4px; width: 100%; padding: 12px 0; background: none; border-radius: 0; text-align: start; font-weight: 400; }
+.tap + .tap { border-top: 1px solid var(--line); }
 
 /* แถบล่าง */
 #tabs { position: fixed; inset: auto 0 0; display: flex; justify-content: center; background: var(--bg); border-top: 1px solid var(--line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); z-index: 5; }
@@ -149,3 +158,4 @@ dialog > div { padding: 20px 16px calc(24px + env(safe-area-inset-bottom)); }
 .plan small { color: #d9ecd9; }
 .plan .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; } .plan .three b { display: block; font-size: 22px; }
 @media (prefers-reduced-motion: reduce) { .busy::before { animation-duration: 4s; } }
+.nb { white-space: nowrap; }

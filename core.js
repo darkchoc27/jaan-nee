@@ -1,5 +1,5 @@
 // ส่วนคำนวณล้วน ๆ ไม่แตะหน้าจอ และไม่ใช้ AI
-import { NUTRIENTS } from './foods.js?v=10';
+import { NUTRIENTS } from './foods.js?v=11';
 
 export const LABEL = {
   kcal: 'แคลอรี่', protein: 'โปรตีน', carb: 'คาร์บ', fat: 'ไขมัน',
@@ -103,6 +103,37 @@ export function streakOf(logs, today) {
   let n = 0;
   while (has(k)) { n++; k = addDays(k, -1); }
   return n;
+}
+
+/* ---------- สรุป 7 วัน ---------- */
+// 7 วันก่อนวันนี้ เพราะวันนี้ยังกินไม่ครบ และเฉลี่ยเฉพาะวันที่มีการจด
+export const SHORT = 0.9; // ได้ไม่ถึง 90% ของเป้าจึงนับว่าขาด
+const NO_OVER = ['protein', 'fiber'], NO_SHORT = ['sugar', 'sodium', 'satfat']; // ได้มากไม่เป็นไร / ได้น้อยไม่เป็นไร
+export const verdict = (k, v, goal) => (v > goal && !NO_OVER.includes(k) ? 'over' : v < goal * SHORT && !NO_SHORT.includes(k) ? 'short' : 'ok');
+export function weekReport(logs, goals, today, bonus = () => 0) {
+  const span = (from) => Array.from({ length: 7 }, (_, i) => {
+    const k = addDays(today, from + i), list = logs[k] || [];
+    return { k, list, logged: list.length > 0, n: sum(list.map((e) => nutrientsFor(e, e.grams))), kcalGoal: goals.kcal + bonus(k) };
+  });
+  const mean = (days) => { const t = sum(days.map((d) => d.n)); return Object.fromEntries(NUTRIENTS.map((k) => [k, days.length ? t[k] / days.length : 0])); };
+  const days = span(-7), done = days.filter((d) => d.logged), before = span(-14).filter((d) => d.logged);
+  const avg = mean(done), old = mean(before), fair = done.length >= 3 && before.length >= 3;
+  const count = (what) => Object.fromEntries(NUTRIENTS.map((k) => [k, done.filter((d) => verdict(k, d.n[k], k === 'kcal' ? d.kcalGoal : goals[k]) === what).length]));
+  return {
+    days, logged: done.length, avg, entries: days.flatMap((d) => d.list),
+    goal: { ...goals, kcal: done.length ? done.reduce((a, d) => a + d.kcalGoal, 0) / done.length : goals.kcal },
+    over: count('over'), short: count('short'), // จำนวนวันที่เกินและขาดของแต่ละตัว
+    change: Object.fromEntries(NUTRIENTS.map((k) => [k, fair && old[k] > 0 ? Math.round((avg[k] / old[k] - 1) * 100) : null])),
+  };
+}
+// เมนูที่ให้สารอาหารตัวนี้มากที่สุด รวมเมนูเดิมที่กินหลายครั้ง
+export function topSources(entries, key, max = 5) {
+  const by = new Map(); let total = 0;
+  for (const e of entries) {
+    const v = nutrientsFor(e, e.grams)[key]; if (!(v > 0)) continue;
+    const x = by.get(e.name) || { name: e.name, n: 0, v: 0 }; x.n++; x.v += v; total += v; by.set(e.name, x);
+  }
+  return [...by.values()].sort((a, b) => b.v - a.v).slice(0, max).map((x) => ({ ...x, share: x.v / total }));
 }
 
 /* ---------- อ่านข้อความที่พิมพ์ ---------- */
