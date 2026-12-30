@@ -1,17 +1,17 @@
-import { FOODS } from './foods.js?v=12';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=12';
-import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=12';
-import { searchOnline } from './off.js?v=12';
+import { FOODS } from './foods.js?v=13';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=13';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=13';
+import { searchOnline } from './off.js?v=13';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
   normalize, parseText, toGrams, search, setFood, applyFix, readLabel, refit, pastMeals, fitting, verdict, weekReport, topSources,
-} from './core.js?v=12';
+} from './core.js?v=13';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=12';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=12';
-import { BACKEND } from './config.js?v=12';
-import { createBackend, STATS_KEY } from './backend.js?v=12';
+} from './ai.js?v=13';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=13';
+import { BACKEND } from './config.js?v=13';
+import { createBackend, STATS_KEY } from './backend.js?v=13';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -401,9 +401,14 @@ function feedbackView() {
       ${field('fb-name', 'ชื่อ (ไม่บังคับ)', fb.name, 'maxlength="40" autocomplete="off"')}
       <button class="go wide" data-a="fb-send" ${fb.busy ? 'disabled' : ''}>${fb.busy ? 'กำลังส่ง' : 'ส่งข้อความ'}</button><p class="soft">เจ้าของแอปอ่านได้คนเดียว ไม่ต้องใส่ข้อมูลส่วนตัว</p></section>` : '';
 }
+const THEME_KEY = 'jaan-nee.theme';
+function themeView() {
+  const now = document.documentElement.dataset.theme || 'auto';
+  return `<section class="stack"><h2 id="theme-h">ธีม</h2><div class="seg" role="group" aria-labelledby="theme-h">${[['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']].map(([k, t]) => `<button data-a="theme" data-v="${k}" aria-pressed="${now === k}">${t}</button>`).join('')}</div></section>`;
+}
 function settingsView() {
   const p = db.profile;
-  return `<section class="top"><h1>ตั้งค่า</h1></section>${feedbackView()}
+  return `<section class="top"><h1>ตั้งค่า</h1></section>${themeView()}${feedbackView()}
     <section class="stack"><h2>เป้าหมาย</h2><div id="plan" class="stack">${planView(p)}</div>${rateView(p)}
       <div class="two">${field('s-target', 'น้ำหนักเป้าหมาย (กก.)', p.target, NUM)}${field('s-height', 'ส่วนสูง (ซม.)', p.height, NUM)}</div>
       <label class="field" for="s-activity">การขยับตัว<select id="s-activity">${ACTIVITY.map(([v, t]) => `<option value="${v}" ${p.activity === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -478,7 +483,7 @@ function sourcesOf(f, seen = new Set()) {
 async function sourceSheet(f) {
   open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
   const mine = $('#sheet-title');
-  try { INFO ??= (await import('./restaurants-info.js?v=12')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  try { INFO ??= (await import('./restaurants-info.js?v=13')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
   if (!mine.isConnected || !sheet.open) return;
   const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
   open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}
@@ -715,7 +720,13 @@ const act = {
     fb.busy = false; show();
   },
   restore: () => $('#restore').click(),
-  wipe: () => ask('ลบข้อมูลทั้งหมด', 'ไดอารี่ น้ำหนัก เมนูโปรด และ API key ในเครื่องนี้จะหายไปและกู้คืนไม่ได้ ถ้ายังไม่ได้สำรอง', 'ลบทั้งหมด', () => { wipe(); localStorage.removeItem(STATS_KEY); location.reload(); }),
+  theme: (d) => {
+    const root = document.documentElement;
+    if (d.v === 'auto') delete root.dataset.theme; else root.dataset.theme = d.v;
+    try { if (d.v === 'auto') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, d.v); } catch { toast('เปลี่ยนธีมแล้ว แต่จำไว้ในเครื่องไม่ได้'); }
+    document.querySelectorAll('[data-a=theme]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === d.v));
+  },
+  wipe: () => ask('ลบข้อมูลทั้งหมด', 'ไดอารี่ น้ำหนัก เมนูโปรด และ API key ในเครื่องนี้จะหายไปและกู้คืนไม่ได้ ถ้ายังไม่ได้สำรอง', 'ลบทั้งหมด', () => { wipe(); localStorage.removeItem(STATS_KEY); localStorage.removeItem(THEME_KEY); location.reload(); }),
   confirm: () => { sheet.close(); onConfirm?.(); },
   close: () => sheet.close(),
   'week-of': (d) => weekSheet(d.v),

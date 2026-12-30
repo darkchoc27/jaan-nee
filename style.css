@@ -5,13 +5,21 @@
   --bg: #ffffff; --band: #eef5ec; --ink: #15241a; --soft: #55665a; --line: #d5e0d5;
   --go: #14532d; --on-go: #ffffff; --good: #17693a; --warn: #8a5a00; --water: #7cc4e8; --water-line: #3b8fb8;
 }
+/* สีมืดมี 2 ชุดที่ต้องเหมือนกัน: ตามเครื่อง และเลือกเอง (tests/theme.test.mjs ตรวจให้) */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme=light]) {
     --deep: #214634; --tray: #2b5742; --track: #4a7a62; --dish: #edf0e7; --honey: #e6c26c; --coral: #eb9c8b;
     --chili: #ff7f66; --bg: #0e1711; --band: #16231a; --ink: #e9f2ea; --soft: #a3b5a8; --line: #2b3c30;
     --go: #f5b82e; --on-go: #1c1500; --good: #7ed79b; --warn: #f5c65c; --water: #3b8fb8; --water-line: #7cc4e8;
   }
 }
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --deep: #214634; --tray: #2b5742; --track: #4a7a62; --dish: #edf0e7; --honey: #e6c26c; --coral: #eb9c8b;
+  --chili: #ff7f66; --bg: #0e1711; --band: #16231a; --ink: #e9f2ea; --soft: #a3b5a8; --line: #2b3c30;
+  --go: #f5b82e; --on-go: #1c1500; --good: #7ed79b; --warn: #f5c65c; --water: #3b8fb8; --water-line: #7cc4e8;
+}
+:root[data-theme=light] { color-scheme: light; }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
