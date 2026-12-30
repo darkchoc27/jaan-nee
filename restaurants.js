@@ -1,6 +1,6 @@
 // เมนูร้านอาหาร 12 ร้าน ค่าประมาณทั้งหมด สร้างด้วย tools/restaurants/export.mjs อย่าแก้มือ
 // รหัส|ชื่อ|อังกฤษ|หน่วย|กรัม|kcal,protein,carb,fat,sugar,sodium,fiber,satfat ต่อ 1 หน่วย|kcal ต่ำ|kcal สูง|ของในชุด
-import { NUTRIENTS } from './foods.js?v=11';
+import { NUTRIENTS } from './foods.js?v=12';
 
 export const RESTAURANTS_DATE = '2026-12-30';
 const IDS = {"KFC":"kfc","McDonald's":"mcd","Swensen's":"swen","Dairy Queen":"dq","ฮาจิบังราเมน":"hachi","Famtime":"fam","Sushiro":"sushiro","Katsu Midori":"katsu","พาสต้าอาม่า":"ama","บอนชอน":"bon","กูกูชิกเก้น":"gugu","ไก่ย่างห้าดาว":"five"};

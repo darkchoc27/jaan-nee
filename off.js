@@ -1,6 +1,6 @@
 // แปลงฉลากจาก Open Food Facts (openfoodfacts.org, สัญญาอนุญาต ODbL) เป็นรายการอาหารของแอป
 // ใช้ร่วมกันทั้งตอนสร้าง products.js และตอนค้นออนไลน์ในแอป
-import { NUTRIENTS } from './foods.js?v=11';
+import { NUTRIENTS } from './foods.js?v=12';
 
 const KEY = { kcal: 'energy-kcal', protein: 'proteins', carb: 'carbohydrates', fat: 'fat', sugar: 'sugars', sodium: 'sodium', fiber: 'fiber', satfat: 'saturated-fat' };
 export const OFF_FIELDS = 'code,product_name,product_name_th,product_name_en,brands,stores,quantity,product_quantity,product_quantity_unit,serving_size,serving_quantity,nutriments,categories_tags,last_modified_t';

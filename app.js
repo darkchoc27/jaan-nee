@@ -1,17 +1,17 @@
-import { FOODS } from './foods.js?v=11';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=11';
-import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=11';
-import { searchOnline } from './off.js?v=11';
+import { FOODS } from './foods.js?v=12';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=12';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=12';
+import { searchOnline } from './off.js?v=12';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
   normalize, parseText, toGrams, search, setFood, applyFix, readLabel, refit, pastMeals, fitting, verdict, weekReport, topSources,
-} from './core.js?v=11';
+} from './core.js?v=12';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=11';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=11';
-import { BACKEND } from './config.js?v=11';
-import { createBackend, STATS_KEY } from './backend.js?v=11';
+} from './ai.js?v=12';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=12';
+import { BACKEND } from './config.js?v=12';
+import { createBackend, STATS_KEY } from './backend.js?v=12';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -136,7 +136,7 @@ function rateView(p) {
     <input type="range" id="rate" min="0" max="1" step="0.05" value="${p.rate}"></label><p class="soft">0.25-0.5 กก./สัปดาห์ ทำต่อเนื่องได้ง่ายกว่าและหิวน้อยกว่า</p>`;
 }
 const INTRO = [
-  { title: 'รู้ว่าจานนี้มีอะไร', body: () => `<p>ถ่ายรูปหรือพิมพ์ชื่ออาหารไทยและอินเดีย แล้วดูแคลอรี่กับสารอาหารเทียบกับเป้าของคุณ</p>${tray({ kcal: 740, protein: 38, carb: 96, fat: 20 }, { kcal: 1500, protein: 95, carb: 175, fat: 47 }, 0, true)}<p class="soft">ตัวเลขเป็นค่าประมาณ ไม่ใช่คำแนะนำทางการแพทย์ ถ้าตั้งครรภ์ มีโรคประจำตัว หรือเคยมีปัญหาการกิน ควรปรึกษาแพทย์ก่อนลดน้ำหนัก</p>
+  { title: 'รู้ว่าจานนี้มีอะไร', body: () => `<p>ถ่ายรูปหรือพิมพ์ชื่ออาหารไทยและอินเดีย แล้วดูแคลอรี่กับสารอาหารเทียบกับเป้าของคุณ</p>${tray({ kcal: 740, protein: 38, carb: 96, fat: 20, sugar: 14, sodium: 1150, fiber: 11, satfat: 6 }, { kcal: 1500, protein: 95, carb: 175, fat: 47, sugar: 38, sodium: 2000, fiber: 25, satfat: 17 })}<p class="soft">ตัวเลขเป็นค่าประมาณ ไม่ใช่คำแนะนำทางการแพทย์ ถ้าตั้งครรภ์ มีโรคประจำตัว หรือเคยมีปัญหาการกิน ควรปรึกษาแพทย์ก่อนลดน้ำหนัก</p>
     <button class="link" data-a="restore">มีไฟล์สำรองอยู่แล้ว กู้คืน</button><input type="file" id="restore" accept=".json,application/json">`, ok: () => true },
   { title: 'เพศที่ใช้คำนวณ', body: (p) => `<p class="soft">ใช้ในสูตรคำนวณพลังงานเท่านั้น</p>${[['female', 'หญิง'], ['male', 'ชาย']].map(([v, t]) => `<button class="choice" data-a="i-set" data-k="sex" data-v="${v}" aria-pressed="${p.sex === v}">${t}</button>`).join('')}`, ok: (p) => p.sex },
   { title: 'ข้อมูลร่างกาย', body: (p) => `${field('born', 'วันเกิด', p.born, `type="date" max="${dayKey()}" min="1920-01-01"`)}<div class="two">${field('height', 'ส่วนสูง (ซม.)', p.height, NUM)}${field('weight', 'น้ำหนัก (กก.)', p.weight, NUM)}</div>`,
@@ -153,22 +153,21 @@ function introView() {
 }
 
 /* ---------- หน้าวันนี้ ---------- */
-function tray(t, g, extra = 0, still = false) {
-  const budget = g.kcal + extra, left = budget - t.kcal, over = left < 0;
-  const C = 2 * Math.PI * 88, part = Math.min(1, t.kcal / budget);
-  const bowl = (k, y, i) => {
-    const f = Math.min(1, t[k] / g[k]), top = y + 32 - 64 * f, id = `b${i}${still ? 's' : ''}`;
-    return `<clipPath id="${id}"><circle cx="284" cy="${y}" r="32"/></clipPath><circle cx="284" cy="${y}" r="36" fill="#0d3d20"/><g clip-path="url(#${id})"><rect x="252" y="${y - 32}" width="64" height="64" fill="#1d6b3c"/><rect x="252" y="${top}" width="64" height="70" fill="#f5b82e" opacity=".55"/></g>
-      <text x="284" y="${y + 1}" font-size="16" font-weight="700" fill="#fff">${Math.round(t[k])}/${g[k]}</text><text x="284" y="${y + 17}" font-size="13" fill="#fff">${LABEL[k]}</text>`;
+const shown = (k, v) => (v >= 10 || k === 'kcal' || k === 'sodium' ? Math.round(v) : Math.round(v * 10) / 10); // เลขเดียวกับที่ fmt แสดง
+// ถาดหลุม: จานใหญ่คือแคลอรี่ หลุมเล็กคือสารอาหารอีก 7 ตัว
+function tray(t, g, extra = 0) {
+  const budget = g.kcal + extra, left = budget - t.kcal, over = left < 0, C = 2 * Math.PI * 88, part = Math.min(1, t.kcal / budget);
+  const well = (k) => {
+    const more = k === 'protein' || k === 'fiber', gap = shown(k, g[k]) - shown(k, t[k]), much = !more && gap < 0;
+    return `<div class="well ${much ? 'over' : ''}"><h3>${LABEL[k]}</h3><p class="num"><b>${fmt(t[k], k)}</b> <span>/ ${fmt(g[k], k)} ${UNIT[k]}</span></p><i style="--w:${Math.min(100, t[k] / g[k] * 100).toFixed(1)}%"></i>
+      <p class="num say">${more ? (gap > 0 ? `ขาดอีก ${fmt(gap, k)} ${UNIT[k]}` : 'ครบแล้ว') : gap ? `${much ? 'เกิน' : 'เหลือ'} ${fmt(Math.abs(gap), k)} ${UNIT[k]}` : 'พอดีเป้า'}</p></div>`;
   };
-  return `<svg class="tray" viewBox="0 0 330 232" role="img" aria-label="กินไป ${Math.round(t.kcal)} จาก ${budget} กิโลแคลอรี่ โปรตีน ${Math.round(t.protein)} จาก ${g.protein} กรัม คาร์บ ${Math.round(t.carb)} จาก ${g.carb} กรัม ไขมัน ${Math.round(t.fat)} จาก ${g.fat} กรัม">
-    <rect x="2" y="2" width="326" height="228" rx="30" fill="#1d6b3c"/>
-    <circle cx="122" cy="116" r="102" fill="#0d3d20"/><circle cx="122" cy="116" r="78" fill="#fff"/>
-    <circle cx="122" cy="116" r="88" fill="none" stroke="#2d7d4c" stroke-width="16"/>
-    <circle cx="122" cy="116" r="88" fill="none" stroke="${over ? '#ff7f66' : '#f5b82e'}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${part ? part * C : 0} ${C}" transform="rotate(-90 122 116)" ${part ? '' : 'opacity="0"'}/>
-    <text x="122" y="94" font-size="15" fill="#3d5245">${over ? 'เกินเป้า' : 'เหลือ'}</text>
-    <text x="122" y="132" font-size="42" font-weight="700" fill="${over ? '#c2321c' : '#14532d'}">${fmt(Math.abs(left), 'kcal')}</text><text x="122" y="154" font-size="14" fill="#3d5245">kcal</text>
-    ${bowl('protein', 43, 1)}${bowl('carb', 116, 2)}${bowl('fat', 189, 3)}</svg>`;
+  return `<div class="tray"><div class="plate"><p>กินไป<b class="num">${fmt(t.kcal, 'kcal')}</b></p>
+    <svg viewBox="0 0 204 204" role="img" aria-label="${over ? 'เกินเป้า' : 'เหลือ'} ${fmt(Math.abs(left), 'kcal')} กิโลแคลอรี่"><circle class="rim" cx="102" cy="102" r="102"/><circle class="dish" cx="102" cy="102" r="78"/><circle class="track" cx="102" cy="102" r="88" fill="none" stroke-width="16"/>
+      <circle class="eaten ${over ? 'over' : ''}" cx="102" cy="102" r="88" fill="none" stroke-width="16" stroke-linecap="round" stroke-dasharray="${part ? part * C : 0} ${C}" transform="rotate(-90 102 102)" ${part ? '' : 'opacity="0"'}/>
+      <text x="102" y="78" font-size="17" fill="#3d5245">${over ? 'เกินเป้า' : 'เหลือ'}</text><text x="102" y="118" font-size="42" font-weight="700" fill="${over ? '#b5483a' : '#2b5a43'}">${fmt(Math.abs(left), 'kcal')}</text><text x="102" y="142" font-size="16" fill="#3d5245">kcal</text></svg>
+    <p>เป้า<b class="num">${fmt(budget, 'kcal')}</b></p></div>
+    <div class="wells">${['protein', 'carb', 'fat', 'sugar', 'sodium', 'fiber', 'satfat'].map(well).join('')}</div></div>`;
 }
 function bar(k, v, goal, look) {
   const more = k === 'fiber' || k === 'protein' || k === 'carb', over = !more && v > goal;
@@ -191,10 +190,9 @@ function todayView() {
   return `<section class="hero"><div class="row"><button class="icon" data-a="day" data-v="-1" aria-label="วันก่อนหน้า">‹</button><p class="date grow">${dateText(day)}</p>
       <button class="icon" data-a="day" data-v="1" aria-label="วันถัดไป" ${day >= dayKey() ? 'disabled' : ''}>›</button></div>
       ${tray(t, g, extra)}
-      <p class="line num">กินไป ${fmt(t.kcal, 'kcal')} จาก ${fmt(g.kcal + extra, 'kcal')} kcal${extra ? ` (รวมจากออกกำลังกาย ${extra})` : ''}</p>
+      ${extra ? `<p class="line num">เป้านี้รวมจากออกกำลังกายแล้ว ${fmt(extra, 'kcal')} kcal</p>` : ''}
       ${st ? `<p class="line"><span class="streak">บันทึกต่อเนื่อง ${st} วัน</span></p>` : ''}</section>
     ${statsBar()}${backupBar()}
-    <section class="bars" aria-label="สารอาหารอื่น">${['sugar', 'sodium', 'satfat', 'fiber'].map((k) => bar(k, t[k], g[k])).join('')}</section>
     <section class="stack">${list.length ? MEALS.filter((m) => list.some((e) => e.meal === m)).map((m) => {
     const es = list.filter((e) => e.meal === m);
     return `<div><div class="row"><h2 class="grow">${m}</h2><b class="num">${fmt(sum(es.map(entryN)).kcal, 'kcal')} kcal</b></div>${es.map((e) => `<button class="entry" data-a="edit" data-v="${esc(e.id)}"><span>${esc(e.name)}<small>${amountText(e)}${e.est ? ' <em class="est">AI ประเมิน</em>' : e.fixed ? ' <em class="est">แก้ตัวเลขเอง</em>' : isMenu(e.foodId) ? ' <em class="est">ค่าประมาณ</em>' : ''}</small></span><b class="num">${fmt(entryN(e).kcal, 'kcal')}</b></button>`).join('')}</div>`;
@@ -356,7 +354,7 @@ function weekBars(key, days, goalOf) { // days: { k, logged, n }
 }
 // ผลของสารอาหาร 1 ตัว: เกินหรือขาดเฉลี่ยวันละเท่าไร และเป็นกี่วัน
 function weekLine(r, k) {
-  const shown = (v) => (v >= 10 || k === 'kcal' || k === 'sodium' ? Math.round(v) : Math.round(v * 10) / 10), gap = Math.abs(shown(r.avg[k]) - shown(r.goal[k]));
+  const gap = Math.abs(shown(k, r.avg[k]) - shown(k, r.goal[k]));
   const is = gap ? verdict(k, r.avg[k], r.goal[k]) : 'ok', amount = `${fmt(gap, k)} ${UNIT[k]}`;
   const days = [r.over[k] && `เกิน ${r.over[k]}`, r.short[k] && `ขาด ${r.short[k]}`].filter(Boolean).join(' และ');
   const main = is === 'over' ? `<b class="t-over">เกินวันละ ${amount}</b>` : is === 'short' ? `<b class="t-short">ขาดวันละ ${amount}</b>`
@@ -480,7 +478,7 @@ function sourcesOf(f, seen = new Set()) {
 async function sourceSheet(f) {
   open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
   const mine = $('#sheet-title');
-  try { INFO ??= (await import('./restaurants-info.js?v=11')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  try { INFO ??= (await import('./restaurants-info.js?v=12')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
   if (!mine.isConnected || !sheet.open) return;
   const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
   open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}
