@@ -69,8 +69,31 @@ function render() {
   $('#tabs').innerHTML = [['today', 'วันนี้'], ['add', 'เพิ่มอาหาร'], ['progress', 'ความคืบหน้า'], ['settings', 'ตั้งค่า']]
     .map(([k, t]) => `<button data-a="tab" data-v="${k}" ${tab === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${t}</button>`).join('');
   $('#main').innerHTML = { today: todayView, add: addView, progress: progressView, settings: settingsView }[tab]();
+  fixHeight();
 }
-function go(t) { tab = t; render(); scrollTo(0, 0); }
+function go(t) { tab = t; $('#main').classList.remove('roomy'); render(); scrollTo(0, 0); }
+
+// แอปที่เปิดจากหน้าโฮมของ iPhone: หลังแป้นพิมพ์เด้งขึ้น iOS อาจจำความสูงจอที่ขาดไปเท่าแถบนาฬิกาค้างไว้ แถบล่างจึงลอย
+// แก้โดยบังคับให้วัดใหม่ ทำเฉพาะตอนที่ความสูงขาดจริง และไม่ทำขณะกำลังพิมพ์
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function heightStuck() {
+  if (!standalone || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return false;
+  const a = screen.width, b = screen.height, full = innerWidth > innerHeight ? Math.min(a, b) : Math.max(a, b), gap = full - innerHeight;
+  return gap > 4 && gap < 120;
+}
+let fixing = 0;
+function fixHeight() {
+  const main = $('#main'), run = ++fixing;
+  if (!heightStuck()) return;
+  const y = scrollY;
+  main.style.display = 'none'; void main.offsetHeight; main.style.display = ''; scrollTo(0, y);
+  // ยังไม่หาย: ทำให้หน้ายาวเหมือนหน้าที่ใช้ได้ปกติ จนกว่าจะเปลี่ยนหน้า
+  setTimeout(() => { if (run === fixing && heightStuck()) main.classList.add('roomy'); }, 60);
+}
+addEventListener('focusout', () => setTimeout(fixHeight, 200));
+addEventListener('pageshow', () => setTimeout(fixHeight, 200));
+addEventListener('resize', () => setTimeout(fixHeight, 200));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(fixHeight, 200); });
 
 /* ---------- เริ่มต้นใช้งาน ---------- */
 const ACTIVITY = [[1.2, 'นั่งเป็นส่วนใหญ่', 'ทำงานโต๊ะ แทบไม่ได้ออกกำลังกาย'], [1.375, 'ขยับเบา ๆ', 'เดินบ่อย หรือออกกำลังกาย 1-3 วัน/สัปดาห์'], [1.55, 'ปานกลาง', 'ออกกำลังกาย 3-5 วัน/สัปดาห์'], [1.725, 'หนัก', 'ออกกำลังกายหนักเกือบทุกวัน']];

@@ -13,9 +13,10 @@
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
-/* แอปที่เปิดจากหน้าโฮมของ iPhone คิดความสูงจอขาดไปเท่าแถบนาฬิกาเมื่อหน้าสั้นกว่าจอ แถบล่างจึงลอย: ให้ทุกหน้าสูงเกินจอเสมอ */
-body { min-height: calc(100vh + env(safe-area-inset-top) + 1px); margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Anuphan, "Noto Sans Thai", "Thonburi", system-ui, sans-serif; overflow-x: clip; }
-main { max-width: 560px; margin: 0 auto; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Anuphan, "Noto Sans Thai", "Thonburi", system-ui, sans-serif; overflow-x: clip; }
+/* ทุกหน้าต้องสูงเต็มจอ iPhone จึงจะวัดความสูงจอใหม่ได้ (ดู fixHeight ใน app.js) */
+main { min-height: calc(100vh + env(safe-area-inset-top) + 1px); max-width: 560px; margin: 0 auto; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+main.roomy { min-height: calc(100vh + env(safe-area-inset-top) + 160px); }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 30px; line-height: 1.25; font-weight: 700; }
 h2 { font-size: 20px; line-height: 1.3; font-weight: 700; }
