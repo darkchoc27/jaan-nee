@@ -13,7 +13,8 @@
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Anuphan, "Noto Sans Thai", "Thonburi", system-ui, sans-serif; overflow-x: clip; }
+/* แอปที่เปิดจากหน้าโฮมของ iPhone คิดความสูงจอขาดไปเท่าแถบนาฬิกาเมื่อหน้าสั้นกว่าจอ แถบล่างจึงลอย: ให้ทุกหน้าสูงเกินจอเสมอ */
+body { min-height: calc(100vh + env(safe-area-inset-top) + 1px); margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Anuphan, "Noto Sans Thai", "Thonburi", system-ui, sans-serif; overflow-x: clip; }
 main { max-width: 560px; margin: 0 auto; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 30px; line-height: 1.25; font-weight: 700; }
@@ -122,7 +123,7 @@ ol { margin: 0; padding-inline-start: 22px; display: grid; gap: 12px; }
 #tabs button { flex: 1; max-width: 130px; background: none; display: grid; justify-items: center; gap: 1px; font-size: 13px; padding: 4px; color: var(--soft); min-height: 52px; }
 #tabs button[aria-current=page] { color: var(--go); }
 #tabs svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.top { padding: calc(20px + env(safe-area-inset-top)) 16px 4px; border: 0; }
+.top { padding: calc(34px + env(safe-area-inset-top)) 16px 4px; border: 0; }
 .top + section { border: 0; }
 
 dialog { border: 0; padding: 0; background: var(--bg); color: var(--ink); width: 100%; max-width: 560px; max-height: 88dvh; margin: auto auto 0; border-radius: 22px 22px 0 0; overflow-y: auto; overscroll-behavior: contain; }
