@@ -1,5 +1,5 @@
 // ส่วนคำนวณล้วน ๆ ไม่แตะหน้าจอ และไม่ใช้ AI
-import { NUTRIENTS } from './foods.js?v=13';
+import { NUTRIENTS } from './foods.js?v=14';
 
 export const LABEL = {
   kcal: 'แคลอรี่', protein: 'โปรตีน', carb: 'คาร์บ', fat: 'ไขมัน',
@@ -25,6 +25,9 @@ export function dayKey(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+// อายุเต็มปี ณ วันที่กำหนด
+export function ageOn(born, today) { const [y, m, d] = born.split('-').map(Number), [ty, tm, td] = today.split('-').map(Number); return ty - y - (tm < m || (tm === m && td < d) ? 1 : 0); }
+export const bornOk = (born, today) => /^\d{4}-\d{2}-\d{2}$/.test(born) && ageOn(born, today) >= 13 && ageOn(born, today) < 110;
 export function addDays(key, n) {
   const [y, m, d] = key.split('-').map(Number);
   return dayKey(new Date(y, m - 1, d + n));

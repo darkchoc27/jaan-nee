@@ -1,17 +1,18 @@
-import { FOODS } from './foods.js?v=13';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=13';
-import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=13';
-import { searchOnline } from './off.js?v=13';
+import { FOODS } from './foods.js?v=14';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=14';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=14';
+import { searchOnline } from './off.js?v=14';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
   normalize, parseText, toGrams, search, setFood, applyFix, readLabel, refit, pastMeals, fitting, verdict, weekReport, topSources,
-} from './core.js?v=13';
+  ageOn, bornOk,
+} from './core.js?v=14';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=13';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=13';
-import { BACKEND } from './config.js?v=13';
-import { createBackend, STATS_KEY } from './backend.js?v=13';
+} from './ai.js?v=14';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=14';
+import { BACKEND } from './config.js?v=14';
+import { createBackend, STATS_KEY } from './backend.js?v=14';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -49,7 +50,7 @@ function groupFoods(g) { // แยกรายการตามหมวดก�
 }
 const labelDate = (m) => new Date(m + '-15T12:00').toLocaleDateString('th-TH', { month: 'short', year: '2-digit' });
 function mealNow() { const h = new Date().getHours(); return h < 10 ? 'เช้า' : h < 15 ? 'กลางวัน' : h >= 17 && h < 21 ? 'เย็น' : 'ของว่าง'; }
-function ageOf(born) { const [y, m, d] = born.split('-').map(Number), t = new Date(); return t.getFullYear() - y - (t.getMonth() + 1 < m || (t.getMonth() + 1 === m && t.getDate() < d) ? 1 : 0); }
+const ageOf = (born) => ageOn(born, dayKey());
 const goals = () => goalsFor({ ...db.profile, age: ageOf(db.profile.born) });
 const entryN = (e) => nutrientsFor(e, e.grams);
 const dayTotal = (k) => sum((db.logs[k] || []).map(entryN));
@@ -83,7 +84,7 @@ function render() {
   $('#main').innerHTML = { today: todayView, add: addView, progress: progressView, settings: settingsView }[tab]();
   fixHeight();
 }
-function go(t) { tab = t; $('#main').classList.remove('roomy'); render(); scrollTo(0, 0); }
+function go(t) { tab = t; page = ''; $('#main').classList.remove('roomy'); render(); scrollTo(0, 0); }
 
 // แอปที่เปิดจากหน้าโฮมของ iPhone: หลังแป้นพิมพ์เด้งขึ้น iOS อาจจำความสูงจอที่ขาดไปเท่าแถบนาฬิกาค้างไว้ แถบล่างจึงลอย
 // แก้โดยบังคับให้วัดใหม่ ทำเฉพาะตอนที่ความสูงขาดจริง และไม่ทำขณะกำลังพิมพ์
@@ -111,7 +112,7 @@ async function checkVersion() {
   try {
     const now = document.querySelector('script[type=module]').src.split('?v=')[1];
     const live = (await (await fetch('./', { cache: 'reload' })).text()).match(/app\.js\?v=(\d+)/)?.[1];
-    if (!live || live === now || sessionStorage.tried === live || !db.profile || tab === 'settings' || browse.q || !untouched(draft) || Object.values(parked).some((d) => !untouched(d)) || sheet.open) return;
+    if (!live || live === now || sessionStorage.tried === live || !db.profile || (tab === 'settings' && page) || fb.text.trim() || browse.q || !untouched(draft) || Object.values(parked).some((d) => !untouched(d)) || sheet.open) return;
     sessionStorage.tried = live; location.reload();
   } catch { /* ออฟไลน์: ใช้รุ่นเดิมต่อ */ }
 }
@@ -140,7 +141,7 @@ const INTRO = [
     <button class="link" data-a="restore">มีไฟล์สำรองอยู่แล้ว กู้คืน</button><input type="file" id="restore" accept=".json,application/json">`, ok: () => true },
   { title: 'เพศที่ใช้คำนวณ', body: (p) => `<p class="soft">ใช้ในสูตรคำนวณพลังงานเท่านั้น</p>${[['female', 'หญิง'], ['male', 'ชาย']].map(([v, t]) => `<button class="choice" data-a="i-set" data-k="sex" data-v="${v}" aria-pressed="${p.sex === v}">${t}</button>`).join('')}`, ok: (p) => p.sex },
   { title: 'ข้อมูลร่างกาย', body: (p) => `${field('born', 'วันเกิด', p.born, `type="date" max="${dayKey()}" min="1920-01-01"`)}<div class="two">${field('height', 'ส่วนสูง (ซม.)', p.height, NUM)}${field('weight', 'น้ำหนัก (กก.)', p.weight, NUM)}</div>`,
-    ok: (p) => p.born && ageOf(p.born) >= 13 && ageOf(p.born) < 110 && p.height >= 120 && p.height <= 230 && p.weight >= 30 && p.weight <= 300, hint: 'กรอกวันเกิด (อายุ 13 ปีขึ้นไป) ส่วนสูง 120-230 ซม. และน้ำหนัก 30-300 กก.' },
+    ok: (p) => bornOk(p.born, dayKey()) && p.height >= 120 && p.height <= 230 && p.weight >= 30 && p.weight <= 300, hint: 'กรอกวันเกิด (อายุ 13 ปีขึ้นไป) ส่วนสูง 120-230 ซม. และน้ำหนัก 30-300 กก.' },
   { title: 'ปกติขยับตัวแค่ไหน', body: (p) => ACTIVITY.map(([v, t, d]) => `<button class="choice" data-a="i-set" data-k="activity" data-v="${v}" aria-pressed="${p.activity === v}">${t}<small>${d}</small></button>`).join(''), ok: (p) => p.activity },
   { title: 'อยากไปถึงน้ำหนักเท่าไร', body: (p) => `${field('target', 'น้ำหนักเป้าหมาย (กก.)', p.target, NUM, `ตอนนี้ ${esc(p.weight)} กก. น้ำหนักที่ BMI ปกติของคุณคือประมาณ ${Math.ceil(18.5 * (p.height / 100) ** 2)}-${Math.floor(22.9 * (p.height / 100) ** 2)} กก.`)}`, ok: (p) => p.target >= 30 && p.target <= 300, hint: 'กรอกน้ำหนัก 30-300 กก.' },
   { title: 'แผนของคุณ', body: (p) => `<div id="plan" class="stack">${planView(p)}</div>${rateView(p)}`, ok: () => true },
@@ -394,37 +395,59 @@ function progressView() {
 }
 
 /* ---------- ตั้งค่า ---------- */
-function feedbackView() {
-  return backend.on ? `
-    <section class="stack"><div><h2>อยากให้แอปเพิ่มหรือแก้อะไร</h2><p class="soft">เมนูที่ขาด ตัวเลขที่ผิด หรือสิ่งที่ใช้แล้วไม่ถูกใจ บอกได้เลย</p></div>
+// หน้าแรกเป็นรายการหมวด แตะแล้วเปิดหน้าของหมวดนั้น (page = '' คือหน้ารายการ)
+let page = '';
+const SICON = {
+  goal: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>', menus: '<path d="M6 3v7a2 2 0 0 0 4 0V3M8 12v9M17 3c-2 1-3 4-3 7h3zM17 10v11"/>',
+  theme: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19"/>', ai: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  data: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>', feedback: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>', about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
+};
+const THEME_KEY = 'jaan-nee.theme', THEMES = [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']];
+const themeNow = () => document.documentElement.dataset.theme || 'auto';
+function settingsList() {
+  const p = db.profile, mine = db.custom.length, fixed = Object.keys(db.fixes).length, due = backupDue(db, { ...backup, later: '' }, dayKey());
+  return [
+    ['goal', 'เป้าหมายของฉัน', `${fmt(goals().kcal, 'kcal')} kcal ต่อวัน ${p.rate && p.weight > p.target ? `ลดถึง ${p.target} กก.` : 'รักษาน้ำหนัก'}`],
+    ['menus', 'เมนูของฉัน', mine || fixed ? [mine && `เพิ่มเอง ${mine}`, fixed && `แก้ตัวเลข ${fixed}`].filter(Boolean).join(' · ') : 'ยังไม่มีเมนูที่เพิ่มหรือแก้เอง'],
+    ['theme', 'ธีม', THEMES.find(([k]) => k === themeNow())[1]],
+    ['ai', 'AI อ่านรูป', PROVIDERS[ai.provider].name + (ai.provider === 'paste' ? '' : ai[ai.provider].key ? ' · ใส่ key แล้ว' : ' · ยังไม่มี key')],
+    ['data', 'ข้อมูลและการสำรอง', backup.last ? `สำรองล่าสุด ${dateText(backup.last)}` : 'ยังไม่เคยสำรอง', due],
+    ...(backend.on ? [['feedback', 'ส่งความเห็น', fb.text.trim() ? 'มีข้อความที่ยังไม่ได้ส่ง' : 'อยากให้แอปเพิ่มหรือแก้อะไร']] : []),
+    ['about', 'ที่มาของตัวเลข', 'ฐานข้อมูลอาหารและข้อจำกัด'],
+  ];
+}
+const PAGES = {
+  goal: () => {
+    const p = db.profile;
+    return `<section class="stack"><div id="plan" class="stack">${planView(p)}</div>${rateView(p)}</section>
+    <section class="stack"><h2>เป้าหมาย</h2><div class="two">${field('s-target', 'น้ำหนักเป้าหมาย (กก.)', p.target, NUM)}${field('s-water', 'เป้าน้ำดื่ม (ml)', p.water, NUM)}</div></section>
+    <section class="stack"><h2>ร่างกาย</h2><p class="soft">ใช้คำนวณพลังงานเท่านั้น แก้แล้วเป้าด้านบนเปลี่ยนทันที</p>
+      <div class="field" role="group" aria-labelledby="s-sex-h"><b id="s-sex-h">เพศที่ใช้คำนวณ</b><div class="seg">${[['female', 'หญิง'], ['male', 'ชาย']].map(([k, t]) => `<button data-a="s-sex" data-v="${k}" aria-pressed="${p.sex === k}">${t}</button>`).join('')}</div></div>
+      ${field('s-born', 'วันเกิด', p.born, `type="date" max="${dayKey()}" min="1920-01-01"`)}<p id="born-error" class="msg over" role="alert" hidden></p>
+      ${field('s-height', 'ส่วนสูง (ซม.)', p.height, NUM)}
+      <label class="field" for="s-activity">การขยับตัว<select id="s-activity">${ACTIVITY.map(([v, t]) => `<option value="${v}" ${p.activity === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" id="s-addback" ${p.addBack ? 'checked' : ''}><span>บวกแคลจากการออกกำลังกาย<br><small>บวกคืนครึ่งเดียว เฉพาะส่วนที่เกินจากระดับการขยับตัวด้านบน เพื่อไม่ให้นับซ้ำ</small></span></label></section>`;
+  },
+  menus: () => `<section class="stack"><h2>เมนูที่เพิ่มเอง</h2>${db.custom.length ? `<div>${db.custom.map((f) => `<div class="row"><p class="grow">${esc(f.th)} <small>${fmt((db.fixes[f.id] || f).per100.kcal, 'kcal')} kcal/100 g</small></p><button class="icon danger" data-a="custom-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.th)}">✕</button></div>`).join('')}</div>` : '<p class="soft">ยังไม่มี เมนูที่เพิ่มจะค้นเจอเหมือนเมนูอื่นในแอป</p>'}<button data-a="custom">เพิ่มเมนูเอง</button></section>
+    <section class="stack"><h2>เมนูที่แก้ตัวเลขเอง</h2>${Object.keys(db.fixes).length ? `<p class="soft">กด ✕ เพื่อกลับไปใช้ค่าเดิมของแอป</p><div>${Object.entries(db.fixes).map(([id, f]) => `<div class="row"><p class="grow">${esc(f.name)} <small>${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')} kcal ต่อ 1 ${esc(f.units[0].name)}</small></p><button class="icon danger" data-a="unfix" data-v="${esc(id)}" aria-label="กลับไปใช้ค่าเดิมของ ${esc(f.name)}">✕</button></div>`).join('')}</div>` : '<p class="soft">ยังไม่มี แตะเมนูแล้วเลือก “แก้สารอาหาร” เพื่อใส่ตัวเลขของคุณเอง</p>'}</section>`,
+  theme: () => `<section class="stack"><div class="seg" role="group" aria-label="ธีม">${THEMES.map(([k, t]) => `<button data-a="theme" data-v="${k}" aria-pressed="${themeNow() === k}">${t}</button>`).join('')}</div><p class="soft">“ตามเครื่อง” จะสลับสว่างหรือมืดตามที่ตั้งไว้ใน iPhone</p></section>`,
+  data: () => `<section class="stack"><p>ไดอารี่อยู่ใน iPhone เครื่องนี้เท่านั้น แอปจะเตือนให้สำรองทุก 7 วัน ไฟล์สำรองไม่มี API key</p>
+      <p><b>สำรองล่าสุด: ${backup.last ? dateText(backup.last) : 'ยังไม่เคย'}</b></p>
+      <button class="go wide" data-a="backup">สำรองข้อมูล</button><button class="wide" data-a="restore">กู้คืนจากไฟล์</button><input type="file" id="restore" accept=".json,application/json"></section>
+    ${backend.on ? `<section><label class="check"><input type="checkbox" id="stats-ok" ${backend.consent ? 'checked' : ''}><span>ส่งสถิติแบบไม่ระบุชื่อ<br><small>วันที่เปิดแอป ชื่อเมนูในแอปที่บันทึก และคำที่ค้นไม่เจอ ไม่ส่งน้ำหนัก ปริมาณ หรือเมนูที่เพิ่มเอง</small></span></label></section>` : ''}
+    <section class="stack"><p class="soft">ลบแล้วกู้คืนไม่ได้ ถ้ายังไม่มีไฟล์สำรอง</p><button class="wide danger" data-a="wipe">ลบข้อมูลทั้งหมด</button></section>`,
+  feedback: () => `<section class="stack"><p class="soft">เมนูที่ขาด ตัวเลขที่ผิด หรือสิ่งที่ใช้แล้วไม่ถูกใจ บอกได้เลย</p>
       <label class="field" for="fb-text">ข้อความ<textarea id="fb-text" maxlength="1000" placeholder="เช่น อยากได้เมนูร้านส้มตำ">${esc(fb.text)}</textarea></label>
       ${field('fb-name', 'ชื่อ (ไม่บังคับ)', fb.name, 'maxlength="40" autocomplete="off"')}
-      <button class="go wide" data-a="fb-send" ${fb.busy ? 'disabled' : ''}>${fb.busy ? 'กำลังส่ง' : 'ส่งข้อความ'}</button><p class="soft">เจ้าของแอปอ่านได้คนเดียว ไม่ต้องใส่ข้อมูลส่วนตัว</p></section>` : '';
-}
-const THEME_KEY = 'jaan-nee.theme';
-function themeView() {
-  const now = document.documentElement.dataset.theme || 'auto';
-  return `<section class="stack"><h2 id="theme-h">ธีม</h2><div class="seg" role="group" aria-labelledby="theme-h">${[['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']].map(([k, t]) => `<button data-a="theme" data-v="${k}" aria-pressed="${now === k}">${t}</button>`).join('')}</div></section>`;
-}
+      <button class="go wide" data-a="fb-send" ${fb.busy ? 'disabled' : ''}>${fb.busy ? 'กำลังส่ง' : 'ส่งข้อความ'}</button><p class="soft">เจ้าของแอปอ่านได้คนเดียว ไม่ต้องใส่ข้อมูลส่วนตัว</p></section>`,
+  about: () => `<section class="stack"><h2>อาหารทั่วไป</h2><p>ค่าอาหาร ${FOODS.length} รายการเป็นค่าประมาณจากสูตรทั่วไป แต่ละร้านต่างกันได้มาก โดยเฉพาะน้ำมัน น้ำตาล และโซเดียม ค่าน้ำตาลเป็นน้ำตาลทั้งหมด รวมที่มีตามธรรมชาติในผลไม้และนม แอปนี้ไม่ใช่คำแนะนำทางการแพทย์</p></section>
+    <section class="stack"><h2>เมนูร้านอาหาร</h2><p>เมนูร้านอาหาร ${RESTAURANTS.length.toLocaleString('en-US')} รายการจาก 12 ร้าน เป็นค่าประมาณทั้งหมด เพราะหาตารางโภชนาการเต็มของสาขาในไทยไม่พบ กด “ดูที่มา” ที่เมนูเพื่อดูวิธีคิด ตรวจเมนูเมื่อ ${new Date(RESTAURANTS_DATE + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} แอปนี้ไม่เกี่ยวข้องกับร้านเหล่านี้</p></section>
+    <section class="stack"><h2>เซเว่นและร้านสะดวกซื้อ</h2><p>อาหารและเครื่องดื่มในเซเว่นและร้านสะดวกซื้อ ${PRODUCTS.length.toLocaleString('en-US')} รายการ มาจากฉลากที่อาสาสมัครกรอกใน <a href="https://th.openfoodfacts.org" target="_blank" rel="noopener noreferrer">Open Food Facts</a> (สัญญาอนุญาต <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL</a>) อัปเดต ${new Date(PRODUCTS_DATE + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} ถ้าไม่ตรงกับซองจริง ให้เชื่อซอง</p></section>`,
+};
 function settingsView() {
-  const p = db.profile;
-  return `<section class="top"><h1>ตั้งค่า</h1></section>${themeView()}${feedbackView()}
-    <section class="stack"><h2>เป้าหมาย</h2><div id="plan" class="stack">${planView(p)}</div>${rateView(p)}
-      <div class="two">${field('s-target', 'น้ำหนักเป้าหมาย (กก.)', p.target, NUM)}${field('s-height', 'ส่วนสูง (ซม.)', p.height, NUM)}</div>
-      <label class="field" for="s-activity">การขยับตัว<select id="s-activity">${ACTIVITY.map(([v, t]) => `<option value="${v}" ${p.activity === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      ${field('s-water', 'เป้าน้ำดื่ม (ml)', p.water, NUM)}
-      <label class="check"><input type="checkbox" id="s-addback" ${p.addBack ? 'checked' : ''}><span>บวกแคลจากการออกกำลังกาย<br><small>บวกคืนครึ่งเดียว เฉพาะส่วนที่เกินจากระดับการขยับตัวด้านบน เพื่อไม่ให้นับซ้ำ</small></span></label></section>
-    <section class="stack band"><div class="row"><div class="grow"><h2>AI สำหรับอ่านรูป</h2><p>${esc(PROVIDERS[ai.provider].name)}${ai.provider !== 'paste' ? (ai[ai.provider].key ? ' · ใส่ key แล้ว' : ' · ยังไม่มี key') : ''}</p></div><button data-a="ai">ตั้งค่า</button></div></section>
-    <section class="stack"><h2>ข้อมูลของคุณ</h2><p>ไดอารี่อยู่ใน iPhone เครื่องนี้เท่านั้น แอปจะเตือนให้สำรองทุก 7 วัน ไฟล์สำรองไม่มี API key</p>
-      ${backend.on ? `<label class="check"><input type="checkbox" id="stats-ok" ${backend.consent ? 'checked' : ''}><span>ส่งสถิติแบบไม่ระบุชื่อ<br><small>วันที่เปิดแอป ชื่อเมนูในแอปที่บันทึก และคำที่ค้นไม่เจอ ไม่ส่งน้ำหนัก ปริมาณ หรือเมนูที่เพิ่มเอง</small></span></label>` : ''}
-      <p><b>สำรองล่าสุด: ${backup.last ? dateText(backup.last) : 'ยังไม่เคย'}</b></p>
-      <div class="two"><button data-a="backup">สำรองข้อมูล</button><button data-a="restore">กู้คืน</button></div><input type="file" id="restore" accept=".json,application/json">
-      <button class="danger" data-a="wipe">ลบข้อมูลทั้งหมด</button></section>
-    ${db.custom.length ? `<section class="stack"><h2>เมนูที่เพิ่มเอง</h2><div>${db.custom.map((f) => `<div class="row"><p class="grow">${esc(f.th)} <small>${fmt((db.fixes[f.id] || f).per100.kcal, 'kcal')} kcal/100 g</small></p><button class="icon danger" data-a="custom-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.th)}">✕</button></div>`).join('')}</div></section>` : ''}
-    ${Object.keys(db.fixes).length ? `<section class="stack"><h2>เมนูที่แก้ตัวเลขเอง</h2><p class="soft">กด ✕ เพื่อกลับไปใช้ค่าเดิมของแอป</p><div>${Object.entries(db.fixes).map(([id, f]) => `<div class="row"><p class="grow">${esc(f.name)} <small>${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')} kcal ต่อ 1 ${esc(f.units[0].name)}</small></p><button class="icon danger" data-a="unfix" data-v="${esc(id)}" aria-label="กลับไปใช้ค่าเดิมของ ${esc(f.name)}">✕</button></div>`).join('')}</div></section>` : ''}
-    <section><p class="soft">ค่าอาหาร ${FOODS.length} รายการเป็นค่าประมาณจากสูตรทั่วไป แต่ละร้านต่างกันได้มาก โดยเฉพาะน้ำมัน น้ำตาล และโซเดียม ค่าน้ำตาลเป็นน้ำตาลทั้งหมด รวมที่มีตามธรรมชาติในผลไม้และนม แอปนี้ไม่ใช่คำแนะนำทางการแพทย์</p>
-      <p class="soft" style="margin-top:10px">เมนูร้านอาหาร ${RESTAURANTS.length.toLocaleString('en-US')} รายการจาก 12 ร้าน เป็นค่าประมาณทั้งหมด เพราะหาตารางโภชนาการเต็มของสาขาในไทยไม่พบ กด “ดูที่มา” ที่เมนูเพื่อดูวิธีคิด ตรวจเมนูเมื่อ ${new Date(RESTAURANTS_DATE + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} แอปนี้ไม่เกี่ยวข้องกับร้านเหล่านี้</p>
-      <p class="soft" style="margin-top:10px">อาหารและเครื่องดื่มในเซเว่นและร้านสะดวกซื้อ ${PRODUCTS.length.toLocaleString('en-US')} รายการ มาจากฉลากที่อาสาสมัครกรอกใน <a href="https://th.openfoodfacts.org" target="_blank" rel="noopener noreferrer">Open Food Facts</a> (สัญญาอนุญาต <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL</a>) อัปเดต ${new Date(PRODUCTS_DATE + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} ถ้าไม่ตรงกับซองจริง ให้เชื่อซอง</p></section>`;
+  const list = settingsList(), at = PAGES[page] && list.find(([k]) => k === page);
+  if (at) return `<section class="top"><button class="link back" data-a="page" data-v="">‹ ตั้งค่า</button><h1>${at[1]}</h1></section>${PAGES[page]()}`;
+  return `<section class="top"><h1>ตั้งค่า</h1></section><section class="menu">${list.map(([k, t, now, warn]) => `<button ${k === 'ai' ? 'data-a="ai"' : `data-a="page" data-v="${k}"`}><svg viewBox="0 0 24 24" aria-hidden="true">${SICON[k]}</svg><span class="grow">${t}<small ${warn ? 'class="t-short"' : ''}>${esc(now)}</small></span><i aria-hidden="true">›</i></button>`).join('')}</section>`;
 }
 
 /* ---------- แผ่นด้านล่าง ---------- */
@@ -483,7 +506,7 @@ function sourcesOf(f, seen = new Set()) {
 async function sourceSheet(f) {
   open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
   const mine = $('#sheet-title');
-  try { INFO ??= (await import('./restaurants-info.js?v=13')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  try { INFO ??= (await import('./restaurants-info.js?v=14')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
   if (!mine.isConnected || !sheet.open) return;
   const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
   open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}
@@ -719,6 +742,8 @@ const act = {
     try { await backend.feedback(text, fb.name.trim(), VERSION); if (fb.text.trim() === text) fb.text = ''; toast('ส่งแล้ว ขอบคุณที่บอก'); } catch { toast('ส่งไม่สำเร็จ ข้อความยังอยู่ ลองกดส่งอีกครั้ง'); }
     fb.busy = false; show();
   },
+  page: (d) => { page = d.v; $('#main').classList.remove('roomy'); render(); scrollTo(0, 0); },
+  's-sex': (d) => { db.profile.sex = d.v; commit(); $('#plan').innerHTML = planView(db.profile); document.querySelectorAll('[data-a=s-sex]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === d.v)); },
   restore: () => $('#restore').click(),
   theme: (d) => {
     const root = document.documentElement;
@@ -782,7 +807,12 @@ document.addEventListener('change', async (ev) => {
   } else if (t.id === 'stats-ok') { backend.setConsent(t.checked); if (t.checked) sendStats(); toast(t.checked ? 'ขอบคุณที่ช่วยส่งสถิติ' : 'หยุดส่งสถิติแล้ว');
   } else if (t.id?.startsWith('s-')) {
     const p = db.profile, k = t.id.slice(2), lim = { target: [30, 300], height: [120, 230], water: [500, 6000] }[k];
-    if (k === 'addback') p.addBack = t.checked; else if (k === 'activity') p.activity = Number(t.value);
+    if (k === 'born') { // ไม่ดึงค่าเดิมกลับทันที เพราะวงล้อวันที่ของ iPhone ส่งค่าระหว่างที่ยังเลื่อนไม่เสร็จ
+      const bad = !bornOk(t.value, dayKey()), e = $('#born-error');
+      e.hidden = !bad; e.textContent = bad ? 'ยังไม่บันทึก ใส่วันเกิดที่อายุ 13 ปีขึ้นไป' : '';
+      if (bad) return;
+      p.born = t.value;
+    } else if (k === 'addback') p.addBack = t.checked; else if (k === 'activity') p.activity = Number(t.value);
     else { const v = readNum(t.value); if (!(v >= lim[0] && v <= lim[1])) { t.value = p[k]; return toast(`ใส่ตัวเลข ${lim[0]}-${lim[1]}`); } p[k] = v; }
     commit(); $('#plan').innerHTML = planView(p);
   }

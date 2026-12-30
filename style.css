@@ -181,3 +181,13 @@ dialog > div { padding: 20px 16px calc(24px + env(safe-area-inset-bottom)); }
 .plan .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; } .plan .three b { display: block; font-size: 22px; }
 @media (prefers-reduced-motion: reduce) { .busy::before { animation-duration: 4s; } }
 .nb { white-space: nowrap; }
+
+/* ตั้งค่า: รายการหมวด */
+.menu { padding-block: 8px; }
+.menu button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 10px 0; background: none; border-radius: 0; text-align: start; font-size: 17px; line-height: 1.35; }
+.menu button + button { border-top: 1px solid var(--line); }
+.menu svg { flex: none; width: 40px; height: 40px; padding: 9px; border-radius: 12px; background: var(--band); color: var(--go); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.menu small { display: block; font-weight: 400; } .menu small.t-short { color: var(--warn); }
+.menu i { font-style: normal; font-size: 24px; color: var(--soft); }
+.back { margin: -12px 0 0; min-height: 44px; }
+div.field { display: grid; gap: 6px; } div.field b { font-weight: 600; }
