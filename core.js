@@ -1,5 +1,5 @@
 // ส่วนคำนวณล้วน ๆ ไม่แตะหน้าจอ และไม่ใช้ AI
-import { NUTRIENTS } from './foods.js?v=6';
+import { NUTRIENTS } from './foods.js?v=7';
 
 export const LABEL = {
   kcal: 'แคลอรี่', protein: 'โปรตีน', carb: 'คาร์บ', fat: 'ไขมัน',
@@ -238,7 +238,7 @@ const BRANDS = [
 ].map(([shop, long, short]) => ({ shop, key: normalize(shop), long, short }));
 const AFTER = '(?![\u0e01-\u0e4ea-z])';
 for (const b of BRANDS) {
-  const any = short(b); b.at = new RegExp('^(?:' + any + ')'); b.end = new RegExp('^([^\\s,;+\\n\\d(]{2,}?)\\s*(?:' + b.long + (b.short ? '|' + b.short : '') + ')' + AFTER); b.word = new RegExp('(^|\\s)(?:' + any + ')', 'g');
+  const any = short(b); b.any = new RegExp(b.long); b.at = new RegExp('^(?:' + any + ')'); b.end = new RegExp('^([^\\s,;+\\n\\d(]{2,}?)\\s*(?:' + b.long + (b.short ? '|' + b.short : '') + ')' + AFTER); b.word = new RegExp('(^|\\s)(?:' + any + ')', 'g');
 }
 function short(b) { return b.long + (b.short ? '|(?:' + b.short + ')' + AFTER : ''); }
 function brandAt(s) {
@@ -257,6 +257,13 @@ function bareAt(s, foods) {
   for (const [k, list] of ix) if (s.startsWith(k)) { const rest = s.slice(k.length); if (!isLetter(rest[0]) || CONNECT.test(rest) || readAmount(rest)) return { len: k.length, foods: list }; }
   return null;
 }
+const known1 = (w, foods) => { const m = matchFood(w, foods); return !!m && endsClean(w.slice(m.len), foods); };
+// คำนี้อยู่ในชื่อเมนูจริงไหม (ยอมให้สะกดเพี้ยนเล็กน้อย)
+function covers(food, word) {
+  const w = bigrams(loose(word)), n = bigrams(loose(food.th + (food.en || ''))); let hit = 0;
+  for (const b of w) if (n.has(b)) hit++;
+  return w.size > 1 && hit / w.size >= 0.6;
+}
 const uniq = (list, n) => [...new Set(list)].slice(0, n);
 // พิมพ์จำนวนมาด้วยแล้ว ไม่เสนอเมนูที่มีจำนวนชิ้นในชื่อ จะได้ไม่คูณซ้ำ
 const forAmount = (list, amount) => { const ok = amount ? list.filter((f) => !/ (?:[2-9]|\d\d+) (?:ชิ้น|ไม้|ตัว|สกู๊ป)$/.test(f.th)) : list; return ok.length ? ok : list; };
@@ -270,14 +277,14 @@ export function parseText(text, foods) {
     const hit = matchFood(rest, foods); // before connectors, or the noodle dish starting with one is lost
     // "ข้าวผัดหมู เซเว่น" มีหลายสูตรหลายขนาด จึงให้เลือกจากรายการแทนการเดา
     const known = hit?.len || 0;
-    const askShop = (len, list) => {
+    const askShop = (len, list, brand) => {
       const text = rest.slice(0, len).trimEnd(); i += len;
       const amount = readAmount(s.slice(i)); if (amount) i += amount.len;
-      unknown.push({ text, shop: true, amount: amount || pending, suggestions: forAmount(list, amount || pending).slice(0, 6) });
+      unknown.push({ text, shop: true, ...(brand && { brand, count: list.length }), amount: amount || pending, suggestions: forAmount(list, amount || pending).slice(0, 6) });
       pending = null;
     };
     const brand = brandAt(rest);
-    if (brand && brand.len >= known) {
+    if (brand && (brand.len >= known || (hit.food.shop === brand.shop && !endsClean(rest.slice(known), foods)))) {
       // "เคเอฟซี วิงซ์แซ่บ" = "KFC วิงซ์แซ่บ"
       const after = rest.slice(brand.len).replace(/^ +/, ''), used = rest.length - after.length, line = brand.key + ' ' + after;
       const own = matchFood(line, foods);
@@ -292,7 +299,7 @@ export function parseText(text, foods) {
         let len = 0;
         for (let m; (m = after.slice(len).match(/^ ?[^\s,;+\n\d]+/)) && !(len && (matchFood(m[0].trim(), foods) || brandAt(m[0].trim())));) len += m[0].length;
         const q = after.slice(0, len);
-        askShop(len ? used + len : brand.len, q ? search(q, list, 12) : list);
+        askShop(len ? used + len : brand.len, q ? search(q, list, 12) : list, q ? '' : brand.shop);
         continue;
       }
     }
@@ -334,7 +341,13 @@ export function parseText(text, foods) {
     }
     // อ่านไม่ออก: กินไปจนถึงช่องว่างหรือตัวเลข แล้วบอกผู้ใช้
     const m = rest.match(/^[^\s,;+\n\d]+/);
-    const word = m ? m[0] : rest[0];
+    let word = m ? m[0] : rest[0];
+    // ชื่อหลายคำที่สะกดไม่ตรง เช่น "แมคเฟอรี่ โอริโอ้" ให้ถามครั้งเดียว
+    for (let more, line = word; m && (more = rest.slice(line.length).match(/^ [^\s,;+\n\d]+/)) && !CONNECT.test(more[0].trim()) && !known1(more[0].trim(), foods) && !brandAt(more[0].trim());) {
+      line += more[0];
+      const [top, score] = rank(line, foods, 1)[0] || [];
+      if (score >= 0.7 && covers(top, more[0])) word = line; else break;
+    }
     i += word.length;
     if (/[\u0e01-\u0e2ea-z]/.test(word)) {
       const amount = readAmount(s.slice(i), true);
@@ -353,15 +366,35 @@ function bigrams(s) {
   for (let i = 0; i < t.length - 1; i++) r.add(t.slice(i, i + 2));
   return r;
 }
-export function search(q, foods, limit = 20) {
+// รูปเสียงคร่าว ๆ ใช้เทียบคำที่สะกดต่างกัน เช่น บิ๊กแมค/บิกแมค ราเม็น/ราเมน บลิซาร์ด/บลิซซาร์ด
+const SOUND = { '\u0e35': '\u0e34', '\u0e39': '\u0e38', '\u0e37': '\u0e36', 'ใ': 'ไ', 'ภ': 'พ', 'ผ': 'พ', 'ธ': 'ท', 'ถ': 'ท', 'ฐ': 'ท', 'ฑ': 'ท', 'ฒ': 'ท', 'ศ': 'ส', 'ษ': 'ส', 'ซ': 'ส', 'ญ': 'ย', 'ณ': 'น', 'ฎ': 'ด', 'ฏ': 'ต', 'ฆ': 'ค', 'ข': 'ค', 'ฬ': 'ล' };
+export function loose(s) {
+  return normalize(s).replace(/ไอติม|ไอศครีม|ไอสครีม|ไอศครีม/g, 'ไอศกรีม').replace(/ทงคตสึ|ทงคตซึ|ทงโคตสึ|ทงโคทสึ/g, 'ทงโคะสึ')
+    .replace(/[ก-ฮ][ิุ]?์/g, '').replace(/[็่้๊๋]/g, '').replace(/[^\u0e01-\u0e4ea-z0-9]/g, '')
+    .replace(/[ีูืใภผธถฐฑฒศษซญณฎฏฆขฬ]/g, (c) => SOUND[c]).replace(/([ก-ฮa-z])\1+/g, '$1');
+}
+export const search = (q, foods, limit = 20) => rank(q, foods, limit).map(([f]) => f);
+function rank(q, foods, limit) {
+  const main = rankOne(q, foods), k = normalize(q).trim(), alts = [];
+  // ชื่อร้านติดกับชื่อเมนู เช่น "ไอติมสเวนเซ่น" และคำว่า "ชุด" ที่ร้านไม่ได้ใช้ในชื่อ
+  for (const b of BRANDS) { const m = k.match(b.any); if (m && m.index && k[m.index - 1] !== ' ') alts.push([b.key + ' ' + k.replace(m[0], ' '), 0]); }
+  if (/^(?:ชุด|เซ็ต|เซต|เมนู)[^ ]{3}/.test(k)) alts.push([k.replace(/^(?:ชุด|เซ็ต|เซต|เมนู)/, ''), 0.5]);
+  for (const [a, less] of alts) for (const [f, s] of rankOne(a, foods)) if (s - less > Math.max(0.4, main.get(f) || 0)) main.set(f, s - less);
+  const sorted = [...main].sort((a, b) => b[1] - a[1]), brand = brandAt(k);
+  // พิมพ์แค่ชื่อร้าน: เรียงตามเมนูของร้าน และให้ครบทุกเมนู
+  if (brand && brand.len === k.length) { const own = shopFoods(foods, brand.shop); return [...own.map((f) => [f, 3]), ...sorted.filter(([f]) => f.shop !== brand.shop)].slice(0, limit); }
+  return sorted.slice(0, limit);
+}
+function rankOne(q, foods) {
   let k = normalize(q).trim();
-  if (!k) return [];
+  if (!k) return new Map();
   for (const b of BRANDS) k = k.replace(b.word, (_, sp) => `${sp}${b.key} `);
   k = k.replace(/ +/g, ' ').trim();
   const words = k.split(' ');
   const code = k.replace(/[\s-]/g, '');
-  if (/^\d{8,14}$/.test(code)) return foods.filter((f) => f.id === 'off:' + code);
+  if (/^\d{8,14}$/.test(code)) return new Map(foods.filter((f) => f.id === 'off:' + code).map((f) => [f, 3]));
   const qb = bigrams(k), best = new Map();
+  const lk = loose(k), lw = words.map(loose).filter(Boolean), lb = bigrams(lk), useLoose = lk.length > 2, named = words.length > 1 || BRANDS.some((b) => k.startsWith(b.key));
   for (const row of indexOf(foods)) {
     const [name, f] = row;
     let score;
@@ -373,10 +406,24 @@ export function search(q, foods, limit = 20) {
       const nb = row[2] ||= bigrams(name); let hit = 0;
       for (const b of qb) if (nb.has(b)) hit++;
       score = qb.size + nb.size ? 2 * hit / (qb.size + nb.size) : 0;
+      if (useLoose) {
+        const ln = row[4] ??= loose(name), size = lk.length / (ln.length || 1);
+        if (ln === lk) score = 1.19;
+        else if (ln.includes(lk)) score = 1.05 + size / 10;
+        else if (lw.length > 1 && lw.every((w) => ln.includes(w))) score = 0.95 + size / 20;
+        else if (lb.size > 3) {
+          const lnb = row[5] ||= bigrams(ln); let same = 0;
+          for (const b of lb) if (lnb.has(b)) same++;
+          const cover = same / lb.size;
+          if (cover >= 0.7) score = Math.max(score, 0.3 + cover * 0.5 + size / 20);
+        }
+      }
     }
+    // "ราเมน" ต้องได้เมนูราเมนก่อนเกี๊ยวซ่าของร้านที่ชื่อมีคำว่าราเมน
+    if (score > 0.8 && f.shop && useLoose && !named && !loose(f.bare + (f.en || '')).includes(lk)) score -= 0.3;
     if (score > 0.4 && score > (best.get(f) || 0)) best.set(f, score);
   }
-  return [...best].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([f]) => f);
+  return best;
 }
 
 /* ---------- ชุดของร้านที่ปรับจำนวนได้ ---------- */

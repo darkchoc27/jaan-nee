@@ -1,15 +1,15 @@
-import { FOODS } from './foods.js?v=6';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=6';
-import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=6';
-import { searchOnline } from './off.js?v=6';
+import { FOODS } from './foods.js?v=7';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=7';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=7';
+import { searchOnline } from './off.js?v=7';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
   normalize, parseText, toGrams, search, setFood,
-} from './core.js?v=6';
+} from './core.js?v=7';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=6';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=6';
+} from './ai.js?v=7';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=7';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -99,6 +99,17 @@ addEventListener('focusout', () => setTimeout(fixHeight, 200));
 addEventListener('pageshow', () => setTimeout(fixHeight, 200));
 addEventListener('resize', () => setTimeout(fixHeight, 200));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(fixHeight, 200); });
+// แอปบนหน้าจอโฮมค้างหน้าเก่าไว้ได้หลายวัน จึงเช็กรุ่นตอนเปิดกลับมา และโหลดใหม่เฉพาะตอนที่ไม่ได้พิมพ์อะไรค้าง
+async function checkVersion() {
+  try {
+    const now = document.querySelector('script[type=module]').src.split('?v=')[1];
+    const live = (await (await fetch('./', { cache: 'reload' })).text()).match(/app\.js\?v=(\d+)/)?.[1];
+    if (!live || live === now || sessionStorage.tried === live || !db.profile || tab === 'settings' || browse.q || draft.text || draft.photo || active().length || sheet.open) return;
+    sessionStorage.tried = live; location.reload();
+  } catch { /* ออฟไลน์: ใช้รุ่นเดิมต่อ */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+setTimeout(checkVersion, 1500);
 
 /* ---------- เริ่มต้นใช้งาน ---------- */
 const ACTIVITY = [[1.2, 'นั่งเป็นส่วนใหญ่', 'ทำงานโต๊ะ แทบไม่ได้ออกกำลังกาย'], [1.375, 'ขยับเบา ๆ', 'เดินบ่อย หรือออกกำลังกาย 1-3 วัน/สัปดาห์'], [1.55, 'ปานกลาง', 'ออกกำลังกาย 3-5 วัน/สัปดาห์'], [1.725, 'หนัก', 'ออกกำลังกายหนักเกือบทุกวัน']];
@@ -198,13 +209,14 @@ function typeView() {
 }
 function unknownView() {
   return draft.unknown.map((u, i) => `<div class="stack"><p>${u.shop && u.suggestions.length ? `“${esc(u.text)}” คือรายการไหน` : `ไม่พบ “${esc(u.text)}” ในฐานข้อมูล${u.suggestions.length ? ' หมายถึงเมนูไหน' : ''}`}</p>
-    <div class="wrap">${u.suggestions.map((f) => `<button class="chip" data-a="pick-suggest" data-i="${i}" data-v="${esc(f.id)}">${esc(f.th)}</button>`).join('')}<button class="chip" data-a="custom" data-v="${esc(u.text)}">เพิ่มเมนูนี้เอง</button></div></div>`).join('');
+    <div class="wrap">${u.suggestions.map((f) => `<button class="chip" data-a="pick-suggest" data-i="${i}" data-v="${esc(f.id)}">${esc(f.th)}</button>`).join('')}${u.brand ? `<button class="chip" data-a="brand-all" data-v="${esc(u.brand)}">ดูครบ ${u.count} เมนู</button>` : `<button class="chip" data-a="custom" data-v="${esc(u.text)}">เพิ่มเมนูนี้เอง</button>`}</div></div>`).join('');
 }
 function browseList() {
-  const all = groupFoods(browse.group), list = browse.q ? search(browse.q, all, 40) : all;
+  const all = groupFoods(browse.group), typed = browse.q.trim(), inside = typed ? search(browse.q, all, 300) : all;
+  const other = typed && browse.group !== 'ทั้งหมด' ? search(browse.q, allFoods(), 300).filter((f) => !all.includes(f)) : [], list = [...inside, ...other];
   if (!list.length) return `<p class="soft">ไม่พบเมนูนี้ในแอป</p><button data-a="custom" data-v="${esc(browse.q)}">เพิ่มเมนูเอง</button>${onlineView()}`;
   const shown = list.slice(0, browse.n || 12);
-  return shown.map((f) => foodRow(f, 'add-food', f.id)).join('')
+  return shown.map((f, i) => (other.length && i === inside.length ? '<h3>จากหมวดอื่น</h3>' : '') + foodRow(f, 'add-food', f.id)).join('')
     + (list.length > shown.length ? `<button class="link" data-a="browse-all">ดูเพิ่ม (แสดง ${shown.length} จาก ${list.length.toLocaleString('en-US')})</button>` : '') + onlineView();
 }
 function foodRow(f, action, value) {
@@ -398,7 +410,7 @@ function sourcesOf(f, seen = new Set()) {
 async function sourceSheet(f) {
   open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
   const mine = $('#sheet-title');
-  try { INFO ??= (await import('./restaurants-info.js?v=6')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  try { INFO ??= (await import('./restaurants-info.js?v=7')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
   if (!mine.isConnected || !sheet.open) return;
   const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
   open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}
@@ -457,6 +469,7 @@ const act = {
   },
   'custom-del': (d) => { const old = db.custom; db.custom = old.filter((f) => f.id !== d.v); commit(); render(); toast('ลบเมนูแล้ว', () => { db.custom = old; commit(); render(); }); },
   group: (d) => { browse.group = d.v; browse.n = 0; $('#browse').innerHTML = browseView(); },
+  'brand-all': (d) => { browse = { q: d.v, group: 'ทั้งหมด', n: 40 }; $('#browse').innerHTML = browseView(); $('#browse').scrollIntoView({ block: 'start' }); },
   'browse-all': () => { browse.n = (browse.n || 12) + 100; $('#blist').innerHTML = browseList(); },
   'add-food': (d) => { const f = allFoods().find((x) => x.id === d.v); addFood(f); refreshDraft(); toast(`เพิ่ม${f.th}แล้ว`); $('#draft').scrollIntoView({ block: 'start' }); },
   online: async () => {
