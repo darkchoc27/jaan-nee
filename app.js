@@ -1,18 +1,18 @@
-import { FOODS } from './foods.js?v=14';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=14';
-import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=14';
-import { searchOnline } from './off.js?v=14';
+import { FOODS } from './foods.js?v=15';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=15';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=15';
+import { searchOnline } from './off.js?v=15';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
   normalize, parseText, toGrams, search, setFood, applyFix, readLabel, refit, pastMeals, fitting, verdict, weekReport, topSources,
   ageOn, bornOk,
-} from './core.js?v=14';
+} from './core.js?v=15';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=14';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=14';
-import { BACKEND } from './config.js?v=14';
-import { createBackend, STATS_KEY } from './backend.js?v=14';
+} from './ai.js?v=15';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=15';
+import { BACKEND } from './config.js?v=15';
+import { createBackend, STATS_KEY } from './backend.js?v=15';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -247,7 +247,11 @@ function browseView() {
     <input id="bq" type="search" value="${esc(browse.q)}" placeholder="ชื่อเมนู ยี่ห้อ หรือเลขบาร์โค้ด" aria-label="ค้นหาเมนู">
     <div class="wrap">${gs.map((x) => `<button class="chip" data-a="group" data-v="${x}" aria-pressed="${browse.group === x}">${x}</button>`).join('')}</div><div id="blist">${browseList()}</div>`;
 }
+// พักเรื่องถ่ายรูปไว้ก่อน เปลี่ยนเป็น false เพื่อเปิดใช้อีกครั้ง (key ที่เคยใส่ยังอยู่ในเครื่อง)
+const PHOTO_SOON = true;
+const soon = (text) => `<div class="soon"><svg viewBox="0 0 24 24" aria-hidden="true">${SICON.ai}</svg><h2>Coming soon</h2><p class="soft">${text}</p></div>`;
 function photoView() {
+  if (PHOTO_SOON) return `${soon('ถ่ายรูปให้แอปคำนวณ กำลังจะมา ระหว่างนี้พิมพ์ชื่ออาหารได้เลย')}<button class="wide" data-a="mode" data-v="type">พิมพ์ชื่ออาหาร</button>`;
   const p = ai.provider, ready = p === 'paste' || ai[p].key;
   const pick = `<div><input type="file" id="photo" accept="image/*"><label class="btn ${draft.photo ? 'alt' : ''}" for="photo">${draft.photo ? 'เปลี่ยนรูป' : 'ถ่ายรูปหรือเลือกรูป'}</label></div>`;
   const note = `<label class="field" for="note">บอกเพิ่มให้แม่นขึ้น (ไม่บังคับ)<input id="note" value="${esc(draft.note)}" placeholder="เช่น ข้าวครึ่งเดียว ไม่ใส่น้ำตาล"></label>`;
@@ -410,7 +414,7 @@ function settingsList() {
     ['goal', 'เป้าหมายของฉัน', `${fmt(goals().kcal, 'kcal')} kcal ต่อวัน ${p.rate && p.weight > p.target ? `ลดถึง ${p.target} กก.` : 'รักษาน้ำหนัก'}`],
     ['menus', 'เมนูของฉัน', mine || fixed ? [mine && `เพิ่มเอง ${mine}`, fixed && `แก้ตัวเลข ${fixed}`].filter(Boolean).join(' · ') : 'ยังไม่มีเมนูที่เพิ่มหรือแก้เอง'],
     ['theme', 'ธีม', THEMES.find(([k]) => k === themeNow())[1]],
-    ['ai', 'AI อ่านรูป', PROVIDERS[ai.provider].name + (ai.provider === 'paste' ? '' : ai[ai.provider].key ? ' · ใส่ key แล้ว' : ' · ยังไม่มี key')],
+    ['ai', 'AI อ่านรูป', PHOTO_SOON ? 'Coming soon' : PROVIDERS[ai.provider].name + (ai.provider === 'paste' ? '' : ai[ai.provider].key ? ' · ใส่ key แล้ว' : ' · ยังไม่มี key')],
     ['data', 'ข้อมูลและการสำรอง', backup.last ? `สำรองล่าสุด ${dateText(backup.last)}` : 'ยังไม่เคยสำรอง', due],
     ...(backend.on ? [['feedback', 'ส่งความเห็น', fb.text.trim() ? 'มีข้อความที่ยังไม่ได้ส่ง' : 'อยากให้แอปเพิ่มหรือแก้อะไร']] : []),
     ['about', 'ที่มาของตัวเลข', 'ฐานข้อมูลอาหารและข้อจำกัด'],
@@ -431,6 +435,7 @@ const PAGES = {
   menus: () => `<section class="stack"><h2>เมนูที่เพิ่มเอง</h2>${db.custom.length ? `<div>${db.custom.map((f) => `<div class="row"><p class="grow">${esc(f.th)} <small>${fmt((db.fixes[f.id] || f).per100.kcal, 'kcal')} kcal/100 g</small></p><button class="icon danger" data-a="custom-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.th)}">✕</button></div>`).join('')}</div>` : '<p class="soft">ยังไม่มี เมนูที่เพิ่มจะค้นเจอเหมือนเมนูอื่นในแอป</p>'}<button data-a="custom">เพิ่มเมนูเอง</button></section>
     <section class="stack"><h2>เมนูที่แก้ตัวเลขเอง</h2>${Object.keys(db.fixes).length ? `<p class="soft">กด ✕ เพื่อกลับไปใช้ค่าเดิมของแอป</p><div>${Object.entries(db.fixes).map(([id, f]) => `<div class="row"><p class="grow">${esc(f.name)} <small>${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')} kcal ต่อ 1 ${esc(f.units[0].name)}</small></p><button class="icon danger" data-a="unfix" data-v="${esc(id)}" aria-label="กลับไปใช้ค่าเดิมของ ${esc(f.name)}">✕</button></div>`).join('')}</div>` : '<p class="soft">ยังไม่มี แตะเมนูแล้วเลือก “แก้สารอาหาร” เพื่อใส่ตัวเลขของคุณเอง</p>'}</section>`,
   theme: () => `<section class="stack"><div class="seg" role="group" aria-label="ธีม">${THEMES.map(([k, t]) => `<button data-a="theme" data-v="${k}" aria-pressed="${themeNow() === k}">${t}</button>`).join('')}</div><p class="soft">“ตามเครื่อง” จะสลับสว่างหรือมืดตามที่ตั้งไว้ใน iPhone</p></section>`,
+  ai: () => `<section>${soon('ให้ AI ช่วยอ่านอาหารจากรูป กำลังจะมา')}</section>`,
   data: () => `<section class="stack"><p>ไดอารี่อยู่ใน iPhone เครื่องนี้เท่านั้น แอปจะเตือนให้สำรองทุก 7 วัน ไฟล์สำรองไม่มี API key</p>
       <p><b>สำรองล่าสุด: ${backup.last ? dateText(backup.last) : 'ยังไม่เคย'}</b></p>
       <button class="go wide" data-a="backup">สำรองข้อมูล</button><button class="wide" data-a="restore">กู้คืนจากไฟล์</button><input type="file" id="restore" accept=".json,application/json"></section>
@@ -447,7 +452,7 @@ const PAGES = {
 function settingsView() {
   const list = settingsList(), at = PAGES[page] && list.find(([k]) => k === page);
   if (at) return `<section class="top"><button class="link back" data-a="page" data-v="">‹ ตั้งค่า</button><h1>${at[1]}</h1></section>${PAGES[page]()}`;
-  return `<section class="top"><h1>ตั้งค่า</h1></section><section class="menu">${list.map(([k, t, now, warn]) => `<button ${k === 'ai' ? 'data-a="ai"' : `data-a="page" data-v="${k}"`}><svg viewBox="0 0 24 24" aria-hidden="true">${SICON[k]}</svg><span class="grow">${t}<small ${warn ? 'class="t-short"' : ''}>${esc(now)}</small></span><i aria-hidden="true">›</i></button>`).join('')}</section>`;
+  return `<section class="top"><h1>ตั้งค่า</h1></section><section class="menu">${list.map(([k, t, now, warn]) => `<button ${k === 'ai' && !PHOTO_SOON ? 'data-a="ai"' : `data-a="page" data-v="${k}"`}><svg viewBox="0 0 24 24" aria-hidden="true">${SICON[k]}</svg><span class="grow">${t}<small ${warn ? 'class="t-short"' : ''}>${esc(now)}</small></span><i aria-hidden="true">›</i></button>`).join('')}</section>`;
 }
 
 /* ---------- แผ่นด้านล่าง ---------- */
@@ -470,8 +475,8 @@ function aiSheet() {
     <button class="go wide" data-a="ai-save">บันทึก</button>`);
 }
 function healthSheet(v = db.health[day] || {}) {
-  const auto = ai.provider !== 'paste' && ai[ai.provider].key;
-  open(`Apple Health ${dateText(day)}`, `${auto ? '<input type="file" id="health-shot" accept="image/*"><label class="btn alt" for="health-shot">อ่านจากภาพแคปหน้าจอ</label><p id="health-busy" class="busy" hidden>กำลังอ่านตัวเลข</p>' : '<p class="soft">ถ้าใส่ API key แล้ว จะอ่านจากภาพแคปหน้าจอให้ได้ด้วย</p>'}
+  const auto = !PHOTO_SOON && ai.provider !== 'paste' && ai[ai.provider].key;
+  open(`Apple Health ${dateText(day)}`, `${auto ? '<input type="file" id="health-shot" accept="image/*"><label class="btn alt" for="health-shot">อ่านจากภาพแคปหน้าจอ</label><p id="health-busy" class="busy" hidden>กำลังอ่านตัวเลข</p>' : PHOTO_SOON ? '' : '<p class="soft">ถ้าใส่ API key แล้ว จะอ่านจากภาพแคปหน้าจอให้ได้ด้วย</p>'}
     ${field('h-active', 'Active Energy (kcal)', v.active || '', NUM, 'ไม่ใช่ Resting Energy')}<div class="two">${field('h-steps', 'ก้าวเดิน', v.steps || '', NUM)}${field('h-exercise', 'ออกกำลังกาย (นาที)', v.exercise || '', NUM)}</div>${field('h-weight', 'น้ำหนัก (กก.)', v.weight || db.weights[day] || '', NUM)}
     <button class="go wide" data-a="health-save">บันทึก</button>`);
 }
@@ -506,7 +511,7 @@ function sourcesOf(f, seen = new Set()) {
 async function sourceSheet(f) {
   open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
   const mine = $('#sheet-title');
-  try { INFO ??= (await import('./restaurants-info.js?v=14')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  try { INFO ??= (await import('./restaurants-info.js?v=15')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
   if (!mine.isConnected || !sheet.open) return;
   const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
   open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}

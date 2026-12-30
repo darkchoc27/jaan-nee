@@ -191,3 +191,7 @@ dialog > div { padding: 20px 16px calc(24px + env(safe-area-inset-bottom)); }
 .menu i { font-style: normal; font-size: 24px; color: var(--soft); }
 .back { margin: -12px 0 0; min-height: 44px; }
 div.field { display: grid; gap: 6px; } div.field b { font-weight: 600; }
+
+/* ส่วนที่ยังไม่เปิดใช้ */
+.soon { display: grid; justify-items: center; gap: 8px; padding: 32px 16px 24px; text-align: center; }
+.soon svg { width: 64px; height: 64px; padding: 16px; border-radius: 20px; background: var(--band); color: var(--go); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
