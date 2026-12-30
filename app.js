@@ -1,14 +1,15 @@
-import { FOODS } from './foods.js?v=3';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=3';
-import { searchOnline } from './off.js?v=3';
+import { FOODS } from './foods.js?v=6';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=6';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=6';
+import { searchOnline } from './off.js?v=6';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
-  normalize, parseText, toGrams, search,
-} from './core.js?v=3';
+  normalize, parseText, toGrams, search, setFood,
+} from './core.js?v=6';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=3';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=3';
+} from './ai.js?v=6';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=6';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,7 +24,11 @@ let mode = 'type', browse = { q: '', group: 'ทั้งหมด' };
 const freshDraft = () => ({ text: '', items: [], unknown: [], questions: [], meal: mealNow(), photo: null, note: '', busy: false, error: '', scanned: false });
 let draft = freshDraft();
 
-const foods = () => { const mine = new Set(db.custom.map((f) => f.id)); return [...db.custom, ...FOODS, ...PRODUCTS.filter((f) => !mine.has(f.id))]; };
+const foods = () => { const mine = new Set(db.custom.map((f) => f.id)); return [...db.custom, ...FOODS, ...PRODUCTS.filter((f) => !mine.has(f.id)), ...RESTAURANTS]; };
+const menuById = new Map(RESTAURANTS.map((f) => [f.id, f]));
+const isMenu = (id) => String(id).startsWith('r:');
+// ช่วงแคลอรี่ของเมนูร้าน ตามปริมาณที่กิน
+const rangeText = (f, grams = f.units[0].g) => { const k = grams / f.units[0].g, lo = fmt(f.lo * k, 'kcal'), hi = fmt(f.hi * k, 'kcal'); return `ค่าประมาณ${lo === hi ? '' : ` ${lo}-${hi}`}`; };
 let foodCache = { n: -1, list: [] };
 function allFoods() { // คงตัวแปรเดิมไว้ให้ดัชนีค้นหาใช้ซ้ำได้
   if (foodCache.src !== db.custom || foodCache.n !== db.custom.length) foodCache = { src: db.custom, n: db.custom.length, list: foods() };
@@ -170,7 +175,7 @@ function todayView() {
     <section class="bars" aria-label="สารอาหารอื่น">${['sugar', 'sodium', 'satfat', 'fiber'].map((k) => bar(k, t[k], g[k])).join('')}</section>
     <section class="stack">${list.length ? MEALS.filter((m) => list.some((e) => e.meal === m)).map((m) => {
     const es = list.filter((e) => e.meal === m);
-    return `<div><div class="row"><h2 class="grow">${m}</h2><b class="num">${fmt(sum(es.map(entryN)).kcal, 'kcal')} kcal</b></div>${es.map((e) => `<button class="entry" data-a="edit" data-v="${esc(e.id)}"><span>${esc(e.name)}<small>${amountText(e)}${e.est ? ' <em class="est">AI ประเมิน</em>' : ''}</small></span><b class="num">${fmt(entryN(e).kcal, 'kcal')}</b></button>`).join('')}</div>`;
+    return `<div><div class="row"><h2 class="grow">${m}</h2><b class="num">${fmt(sum(es.map(entryN)).kcal, 'kcal')} kcal</b></div>${es.map((e) => `<button class="entry" data-a="edit" data-v="${esc(e.id)}"><span>${esc(e.name)}<small>${amountText(e)}${e.est ? ' <em class="est">AI ประเมิน</em>' : isMenu(e.foodId) ? ' <em class="est">ค่าประมาณ</em>' : ''}</small></span><b class="num">${fmt(entryN(e).kcal, 'kcal')}</b></button>`).join('')}</div>`;
   }).join('') : '<h2>ยังไม่ได้บันทึกอาหาร</h2><p class="soft">พิมพ์ เช่น “อาลูโกบี 1 ถ้วย โรตี 2 แผ่น” หรือถ่ายรูปจานอาหาร</p>'}
       <button class="go wide" data-a="add-day">เพิ่มอาหาร</button></section>
     <section class="stack band"><div class="row"><h2 class="grow">น้ำดื่ม</h2><b class="num">${fmt(w, 'kcal')} / ${fmt(wg, 'kcal')} ml</b></div>
@@ -203,6 +208,7 @@ function browseList() {
     + (list.length > shown.length ? `<button class="link" data-a="browse-all">ดูเพิ่ม (แสดง ${shown.length} จาก ${list.length.toLocaleString('en-US')})</button>` : '') + onlineView();
 }
 function foodRow(f, action, value) {
+  if (f.shop) return `<button class="entry" data-a="${action}" data-v="${esc(value)}"><span>${esc(f.th)}<small>1 ${esc(f.units[0].name)} (${f.units[0].g} g) · <span class="est">${rangeText(f)}</span></small></span><b class="num">${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')}</b></button>`;
   return `<button class="entry" data-a="${action}" data-v="${esc(value)}"><span>${esc(f.th)}<small>${f.en ? esc(f.en) + ' · ' : ''}1 ${esc(f.units[0].name)} (${f.units[0].g} g)${f.label ? ' · ข้อมูลเมื่อ ' + labelDate(f.label) : ''}</small></span><b class="num">${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')}</b></button>`;
 }
 // ค้นฉลากสดจาก Open Food Facts เมื่อผู้ใช้กดเท่านั้น
@@ -240,7 +246,7 @@ function itemRow(x) {
   return `<div class="item" data-id="${x.id}"><div class="row"><button class="name grow" data-a="swap" data-id="${x.id}" aria-label="${esc(f.th)} แตะเพื่อเปลี่ยนเมนู">${esc(f.th)}</button><b class="num" data-kcal="${x.id}">${fmt(f.per100.kcal * x.grams / 100, 'kcal')} kcal</b></div>
     <div class="amount"><button class="icon" data-a="step" data-id="${x.id}" data-v="-1" aria-label="ลดปริมาณ">−</button><input data-qty="${x.id}" ${NUM} value="${r2(x.qty)}" aria-label="ปริมาณ ${esc(f.th)}"><button class="icon" data-a="step" data-id="${x.id}" data-v="1" aria-label="เพิ่มปริมาณ">+</button>
       <select data-unit="${x.id}" aria-label="หน่วย">${us.map((u) => `<option ${u === x.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select><button class="icon danger" data-a="drop" data-id="${x.id}" aria-label="ลบ ${esc(f.th)}">✕</button></div>
-    <small><span data-g="${x.id}">${Math.round(x.grams)}</span> กรัม${f.estimated ? ' · <span class="est">ไม่มีในฐานข้อมูล ใช้ค่าที่ AI ประเมิน</span>' : ''}${f.missing?.length ? ` · <span class="est">ฉลากไม่ระบุ${f.missing.map((k) => LABEL[k]).join(' ')} จึงนับเป็น 0</span>` : ''}${x.confidence === 'low' ? ' · <span class="est">AI ไม่แน่ใจ ตรวจปริมาณอีกครั้ง</span>' : ''}${x.guessed ? ' · <span class="est">หน่วยนี้เป็นการกะ ตรวจน้ำหนักอีกครั้ง</span>' : ''}</small></div>`;
+    <small><span data-g="${x.id}">${Math.round(x.grams)}</span> กรัม${f.estimated ? ' · <span class="est">ไม่มีในฐานข้อมูล ใช้ค่าที่ AI ประเมิน</span>' : ''}${f.missing?.length ? ` · <span class="est">ฉลากไม่ระบุ${f.missing.map((k) => LABEL[k]).join(' ')} จึงนับเป็น 0</span>` : ''}${x.confidence === 'low' ? ' · <span class="est">AI ไม่แน่ใจ ตรวจปริมาณอีกครั้ง</span>' : ''}${x.guessed ? ' · <span class="est">หน่วยนี้เป็นการกะ ตรวจน้ำหนักอีกครั้ง</span>' : ''}${f.shop ? ` · <span class="est" data-range="${x.id}">${rangeText(f, x.grams)}</span>` : ''}</small>${f.shop ? `<div class="wrap"><button class="chip" data-a="source" data-id="${x.id}">ดูที่มา</button>${f.parts ? `<button class="chip" data-a="parts" data-id="${x.id}">ปรับของในชุด</button>` : ''}</div>` : ''}</div>`;
 }
 function totalView() {
   const g = goals(), t = sum(active().map((x) => nutrientsFor(x.food, x.grams))), before = dayTotal(day), budget = { ...g, kcal: g.kcal + bonus(day) };
@@ -332,6 +338,7 @@ function settingsView() {
       <button class="danger" data-a="wipe">ลบข้อมูลทั้งหมด</button></section>
     ${db.custom.length ? `<section class="stack"><h2>เมนูที่เพิ่มเอง</h2><div>${db.custom.map((f) => `<div class="row"><p class="grow">${esc(f.th)} <small>${fmt(f.per100.kcal, 'kcal')} kcal/100 g</small></p><button class="icon danger" data-a="custom-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.th)}">✕</button></div>`).join('')}</div></section>` : ''}
     <section><p class="soft">ค่าอาหาร ${FOODS.length} รายการเป็นค่าประมาณจากสูตรทั่วไป แต่ละร้านต่างกันได้มาก โดยเฉพาะน้ำมัน น้ำตาล และโซเดียม ค่าน้ำตาลเป็นน้ำตาลทั้งหมด รวมที่มีตามธรรมชาติในผลไม้และนม แอปนี้ไม่ใช่คำแนะนำทางการแพทย์</p>
+      <p class="soft" style="margin-top:10px">เมนูร้านอาหาร ${RESTAURANTS.length.toLocaleString('en-US')} รายการจาก 12 ร้าน เป็นค่าประมาณทั้งหมด เพราะหาตารางโภชนาการเต็มของสาขาในไทยไม่พบ กด “ดูที่มา” ที่เมนูเพื่อดูวิธีคิด ตรวจเมนูเมื่อ ${new Date(RESTAURANTS_DATE + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} แอปนี้ไม่เกี่ยวข้องกับร้านเหล่านี้</p>
       <p class="soft" style="margin-top:10px">อาหารและเครื่องดื่มในเซเว่นและร้านสะดวกซื้อ ${PRODUCTS.length.toLocaleString('en-US')} รายการ มาจากฉลากที่อาสาสมัครกรอกใน <a href="https://th.openfoodfacts.org" target="_blank" rel="noopener noreferrer">Open Food Facts</a> (สัญญาอนุญาต <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL</a>) อัปเดต ${new Date(PRODUCTS_DATE + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} ถ้าไม่ตรงกับซองจริง ให้เชื่อซอง</p></section>`;
 }
 
@@ -374,13 +381,42 @@ let pickFor = null; // id ของรายการที่จะเปลี
 function pickSheet(id) { pickFor = id; open(id ? 'เปลี่ยนเป็นเมนูไหน' : 'เพิ่มอาหาร', '<input id="pq" type="search" placeholder="ค้นหาเมนู" aria-label="ค้นหาเมนู"><div id="plist"></div>'); pickList(''); }
 function pickList(q) {
   const cur = draft.items.find((x) => x.id === pickFor), list = search(q || cur?.food.th || 'ข้าว', allFoods(), 20).filter((f) => f !== cur?.food);
-  $('#plist').innerHTML = list.map((f) => `<button class="entry" data-a="pick" data-v="${esc(f.id)}"><span>${esc(f.th)}<small>${esc(f.en || f.group)}</small></span><b class="num">${fmt(f.per100.kcal, 'kcal')}/100 g</b></button>`).join('') || '<p class="soft">ไม่พบเมนูนี้</p>';
+  $('#plist').innerHTML = list.map((f) => `<button class="entry" data-a="pick" data-v="${esc(f.id)}"><span>${esc(f.th)}<small>${f.shop ? `<span class="est">${rangeText(f)}</span>` : esc(f.en || f.group)}</small></span><b class="num">${f.shop ? fmt(f.per100.kcal * f.units[0].g / 100, 'kcal') : fmt(f.per100.kcal, 'kcal') + '/100 g'}</b></button>`).join('') || '<p class="soft">ไม่พบเมนูนี้</p>';
+}
+/* เมนูร้าน: ที่มาของตัวเลข และของในชุด */
+let INFO = null;
+const BASIS = { b: 'เทียบกับแบรนด์เดียวกันในต่างประเทศเป็นหลัก ขนาดและสูตรในไทยอาจต่าง', t: 'มีข้อมูลบางส่วนจากร้านในไทย เช่น น้ำหนักหรือโปรตีน ที่เหลือประมาณ', r: 'คำนวณจากส่วนประกอบ น้ำหนักและสูตรซอสเป็นการประเมิน' };
+// แหล่งของเมนูนี้ รวมแหล่งของเมนูย่อยในชุดด้วย
+function sourcesOf(f, seen = new Set()) {
+  const [, , anchor, parts] = INFO.items[f.id]; if (anchor) seen.add(anchor);
+  for (const [name, , , , src] of parts) {
+    const sub = src === 'เมนูในร้าน' && RESTAURANTS.find((x) => x.shop === f.shop && x.bare === name && x !== f);
+    if (sub) sourcesOf(sub, seen); else seen.add(/^USDA/.test(src) ? 'USDA' : src);
+  }
+  return seen;
+}
+async function sourceSheet(f) {
+  open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
+  const mine = $('#sheet-title');
+  try { INFO ??= (await import('./restaurants-info.js?v=6')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  if (!mine.isConnected || !sheet.open) return;
+  const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
+  open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}
+    <table class="src"><thead><tr><th>${m.parts ? 'ในชุดมี' : 'คิดจาก'}</th><th>กรัม</th><th>kcal</th></tr></thead><tbody>${parts.map(([n, q, g, k, s]) => `<tr><td>${esc(n)}${q && q !== 1 ? ` × ${q}` : ''}<small>${esc(INFO.src[s]?.[0] || s)}</small></td><td class="num">${fmt(g, 'kcal')}</td><td class="num">${fmt(k, 'kcal')}</td></tr>`).join('')}</tbody></table>
+    <div><h3>ตรวจเองได้ที่</h3><ul class="links"><li><a href="${esc(INFO.shops[m.shop])}" target="_blank" rel="noopener noreferrer">เมนูของ ${esc(m.shop)}</a></li>${used.map((s) => `<li><a href="${esc(INFO.src[s][1])}" target="_blank" rel="noopener noreferrer">${esc(INFO.src[s][0])}</a></li>`).join('')}${all.has('USDA') ? '<li><a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">USDA FoodData Central</a> ค่าวัตถุดิบ ค้นด้วยเลขรหัสท้ายคำว่า USDA</li>' : ''}</ul></div>`);
+}
+let setEdit = null; // { x, base, qtys }
+function partsSheet(x) { const base = menuById.get(x.food.id); setEdit = { x, base, qtys: [...(x.partQty || base.parts.map((p) => p.qty))] }; partsView(); }
+function partsView() {
+  const { base, qtys } = setEdit, f = setFood(base, qtys, menuById);
+  open('ของในชุด', `<p class="soft">${esc(base.th)} ใส่เท่าที่กินจริงต่อ 1 ชุด</p><div>${base.parts.map((p, i) => { const m = p.food || menuById.get(p.id), n = m.bare || m.th; return `<div class="part"><span>${esc(n)}<small>${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</small></span><button class="icon" data-a="part" data-i="${i}" data-v="-1" aria-label="ลด ${esc(n)}" ${qtys[i] ? '' : 'disabled'}>−</button><b class="num">${r2(qtys[i])}</b><button class="icon" data-a="part" data-i="${i}" data-v="1" aria-label="เพิ่ม ${esc(n)}">+</button></div>`; }).join('')}</div>
+    <p class="row"><span class="grow">รวม 1 ชุด</span><b class="num">${f ? fmt(f.per100.kcal * f.units[0].g / 100, 'kcal') : 0} kcal</b></p><button class="go wide" data-a="parts-save" ${f ? '' : 'disabled'}>ใช้ตามนี้</button>`);
 }
 let editing = null;
 function editSheet(e) {
   editing = { ...e };
   open(e.name, `<div class="two"><label class="field" for="e-qty">ปริมาณ<input id="e-qty" ${NUM} value="${r2(e.qty)}"></label><label class="field" for="e-unit">หน่วย<select id="e-unit">${[...e.units.map((u) => u.name), 'กรัม'].map((u) => `<option ${u === e.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></label></div>
-    <div class="seg">${MEALS.map((m) => `<button data-a="e-meal" data-v="${m}" aria-pressed="${m === e.meal}">${m}</button>`).join('')}</div><div id="e-n" class="bars">${editN()}</div>
+    <div class="seg">${MEALS.map((m) => `<button data-a="e-meal" data-v="${m}" aria-pressed="${m === e.meal}">${m}</button>`).join('')}</div><div id="e-n" class="bars">${editN()}</div>${menuById.has(e.foodId) ? '<button class="link" data-a="edit-source">ค่าประมาณ ดูที่มา</button>' : ''}
     <button class="go wide" data-a="e-save">บันทึก</button><button class="wide danger" data-a="e-del">ลบรายการนี้</button>`);
 }
 function editN() { const n = entryN(editing), g = goals(); return Object.keys(LABEL).map((k) => bar(k, n[k], g[k])).join(''); }
@@ -438,7 +474,17 @@ const act = {
   swap: (d) => pickSheet(d.id),
   pick: (d) => {
     const f = allFoods().find((x) => x.id === d.v), x = item(pickFor);
-    if (x) { x.food = f; x.unit = 'กรัม'; x.qty = Math.round(x.grams); x.grams = x.qty; x.confidence = ''; x.manual = true; } else addFood(f);
+    if (x) { Object.assign(x, f.shop ? toGrams(f) : { unit: 'กรัม', qty: Math.round(x.grams), grams: Math.round(x.grams) }, { food: f, guessed: false, partQty: null }); x.confidence = ''; x.manual = true; } else addFood(f);
+    sheet.close(); refreshDraft();
+  },
+  source: (d) => sourceSheet(item(d.id).food),
+  'edit-source': () => sourceSheet(menuById.get(editing.foodId)),
+  parts: (d) => partsSheet(item(d.id)),
+  part: (d) => { const i = Number(d.i), top = sheet.scrollTop; setEdit.qtys[i] = Math.max(0, r2(setEdit.qtys[i] + 0.5 * Number(d.v))); partsView(); sheet.scrollTop = top; const b = sheet.querySelectorAll(`[data-a=part][data-i="${i}"]`); (b[d.v === '1' ? 1 : 0].disabled ? b[1] : b[d.v === '1' ? 1 : 0]).focus({ preventScroll: true }); },
+  'parts-save': () => {
+    const { x, base, qtys } = setEdit, f = setFood(base, qtys, menuById); if (!f) return;
+    const n = x.grams / x.food.units[0].g; // จำนวนชุดเท่าเดิม
+    x.food = f; x.partQty = qtys; x.qty = x.unit === 'กรัม' ? Math.round(n * f.units[0].g) : x.qty; x.grams = x.unit === 'กรัม' ? x.qty : n * f.units[0].g;
     sheet.close(); refreshDraft();
   },
   step: (d) => { const x = item(d.id), by = x.unit === 'กรัม' ? 10 : 0.5; changeQty(x, x.food.units, Math.max(by, r2(x.qty + by * Number(d.v)))); refreshDraft(); $(`[data-a=step][data-id="${d.id}"][data-v="${d.v}"]`)?.focus({ preventScroll: true }); },
@@ -513,7 +559,7 @@ document.addEventListener('input', (ev) => {
   else if (t.id === 'bq') { browse.q = t.value; $('#blist').innerHTML = browseList(); }
   else if (t.id === 'pq') pickList(t.value);
   else if (t.id === 'note') draft.note = t.value;
-  else if (d.qty) { const x = item(d.qty); if (changeQty(x, x.food.units, t.value || 0)) { $(`[data-kcal="${x.id}"]`).textContent = `${fmt(x.food.per100.kcal * x.grams / 100, 'kcal')} kcal`; $(`[data-g="${x.id}"]`).textContent = Math.round(x.grams); $('#total').innerHTML = totalView(); } }
+  else if (d.qty) { const x = item(d.qty); if (changeQty(x, x.food.units, t.value || 0)) { $(`[data-kcal="${x.id}"]`).textContent = `${fmt(x.food.per100.kcal * x.grams / 100, 'kcal')} kcal`; $(`[data-g="${x.id}"]`).textContent = Math.round(x.grams); if (x.food.shop) $(`[data-range="${x.id}"]`).textContent = rangeText(x.food, x.grams); $('#total').innerHTML = totalView(); } }
   else if (t.id === 'e-qty') { if (changeQty(editing, editing.units, t.value || 0)) $('#e-n').innerHTML = editN(); }
   else if (t.id === 'rate') {
     const p = db.profile || intro.p; p.rate = Number(t.value); if (db.profile) commit();

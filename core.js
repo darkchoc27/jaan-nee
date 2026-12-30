@@ -1,5 +1,5 @@
 // ส่วนคำนวณล้วน ๆ ไม่แตะหน้าจอ และไม่ใช้ AI
-import { NUTRIENTS } from './foods.js?v=3';
+import { NUTRIENTS } from './foods.js?v=6';
 
 export const LABEL = {
   kcal: 'แคลอรี่', protein: 'โปรตีน', carb: 'คาร์บ', fat: 'ไขมัน',
@@ -108,7 +108,7 @@ export function streakOf(logs, today) {
 /* ---------- อ่านข้อความที่พิมพ์ ---------- */
 export function normalize(s) {
   return s.normalize('NFC').toLowerCase()
-    .replace(/[\u200b-\u200d\ufeff]/g, '')
+    .replace(/[\u200b-\u200d\ufeff]/g, '').replace(/[’‘]/g, "'")
     .replace(/[๐-๙]/g, (d) => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d)))
     .replace(/เเ/g, 'แ').replace(/ํา/g, 'ำ')
     .replace(/กระเพรา|คะเพรา|กะเพราะ/g, 'กะเพรา').replace(/แซนด?์?วิ[ชส]/g, 'แซนวิช') // คำที่สะกดกันหลายแบบ
@@ -185,6 +185,8 @@ export function toGrams(food, amount) {
     const p = food.units.find((u) => PIECE.includes(u.name));
     if (p) return done(p.name, p.g);
   }
+  // เมนูร้าน: 1 จาน/แก้ว/กล่อง หมายถึง 1 ที่ตามที่ร้านขาย
+  if (food.shop) return done(first.name, first.g, PIECE.includes(unit.name) || unit.name.startsWith('ช้อน'));
   if (GENERIC[unit.name]) return { qty: qty * size * GENERIC[unit.name], unit: 'กรัม', grams: qty * size * GENERIC[unit.name], guessed: true };
   return done(first.name, first.g, true);
 }
@@ -197,7 +199,7 @@ function indexOf(foods) {
     for (const f of foods) {
       const own = [f.th, ...(f.alias || [])], names = [...own, ...(f.en ? f.en.split('/') : [])];
       // ชื่ออังกฤษของสินค้ามักเป็นคำกว้าง ๆ เช่น Peanuts จึงใช้ค้นหาได้ แต่ไม่ใช้จับคู่อัตโนมัติ
-      names.forEach((n, i) => { const k = normalize(n).trim(); if (k) ix.push([k, f, null, !(f.pack && i >= own.length)]); });
+      names.forEach((n, i) => { const k = normalize(n).trim(); if (k) ix.push([k, f, null, !((f.pack || f.shop) && i >= own.length)]); });
     }
     ix.sort((a, b) => b[0].length - a[0].length); // ชื่อยาวก่อน
     indexCache.set(foods, ix);
@@ -219,10 +221,45 @@ function endsClean(rest, foods) {
 
 const SHOP = /^([^\s,;+\n\d(]{2,})\s*(?:เซเว่นอีเลฟเว่น|เซเว่น|เซเวน|7-eleven|7-?11)/;
 const shopCache = new WeakMap();
-function shopFoods(foods) {
-  if (!shopCache.has(foods)) shopCache.set(foods, foods.filter((f) => f.seven));
-  return shopCache.get(foods);
+function shopFoods(foods, shop = '7') {
+  if (!shopCache.has(foods)) shopCache.set(foods, {});
+  return shopCache.get(foods)[shop] ??= foods.filter((f) => (shop === '7' ? f.seven : f.shop === shop));
 }
+
+/* ---------- เมนูร้านอาหาร ---------- */
+// [ชื่อในแอป, คำที่คนพิมพ์ (ยาวก่อน), คำสั้นที่ต้องอยู่เดี่ยว ๆ]
+const BRANDS = [
+  ['KFC', 'kfc|เคเอฟซี'], ["McDonald's", "mcdonald's|mcdonalds|mcdonald|แมคโดนัลด์|แม็คโดนัลด์|แมคโดนัล|แม็คโดนัล", 'mcd|แมค|แม็ค'],
+  ["Swensen's", "swensen's|swensens|swensen|สเวนเซ่นส์|สเวนเซนส์|สเวนเซ่น|สเวนเซน"], ['Dairy Queen', 'dairy queen|dairyqueen|แดรี่ควีน|แดรี่ ควีน|เดรี่ควีน|เดลี่ควีน', 'dq|ดีคิว'],
+  ['ฮาจิบังราเมน', 'ฮาจิบังราเม็น|ฮาจิบังราเมน|ฮาจิบัง ราเมน|ฮาจิบัง ราเม็น|ฮาจิบัง|hachiban ramen|hachiban'], ['Famtime', 'famtime|แฟมไทม์|แฟมไทม'],
+  ['Sushiro', 'sushiro|ซูชิโร่|ซูชิโร'], ['Katsu Midori', 'katsu midori|katsumidori|คัตสึมิโดริ|คัทสึมิโดริ|คัตสึ มิโดริ'],
+  ['พาสต้าอาม่า', 'พาสต้าอาม่า|พาสต้า อาม่า|pasta ama'], ['บอนชอน', 'บอนชอน|bonchon'],
+  ['กูกูชิกเก้น', 'กูกูชิกเก้น|กูกู ชิกเก้น|กูกูชิคเก้น|gugu chicken|กูกู|gugu'], ['ไก่ย่างห้าดาว', 'ไก่ย่างห้าดาว|ไก่ย่าง ห้าดาว|ไก่ย่าง5ดาว|ไก่ย่าง 5 ดาว|ห้าดาว|5 ดาว|5ดาว|five star'],
+].map(([shop, long, short]) => ({ shop, key: normalize(shop), long, short }));
+const AFTER = '(?![\u0e01-\u0e4ea-z])';
+for (const b of BRANDS) {
+  const any = short(b); b.at = new RegExp('^(?:' + any + ')'); b.end = new RegExp('^([^\\s,;+\\n\\d(]{2,}?)\\s*(?:' + b.long + (b.short ? '|' + b.short : '') + ')' + AFTER); b.word = new RegExp('(^|\\s)(?:' + any + ')', 'g');
+}
+function short(b) { return b.long + (b.short ? '|(?:' + b.short + ')' + AFTER : ''); }
+function brandAt(s) {
+  for (const b of BRANDS) { const m = s.match(b.at); if (m) return { shop: b.shop, key: b.key, len: m[0].length }; }
+  return null;
+}
+// ชื่อเมนูร้านที่พิมพ์โดยไม่บอกร้าน ใช้ถามกลับ ไม่ใช้เดา
+const bareCache = new WeakMap();
+function bareAt(s, foods) {
+  let ix = bareCache.get(foods);
+  if (!ix) {
+    const m = new Map();
+    for (const f of foods) if (f.shop) for (const n of [f.bare, ...f.alias.map((a) => a.slice(f.shop.length + 1)), f.en]) { const k = normalize(n).trim(); if (k.length > 2) m.set(k, [...(m.get(k) || []), f]); }
+    ix = [...m].sort((a, b) => b[0].length - a[0].length); bareCache.set(foods, ix);
+  }
+  for (const [k, list] of ix) if (s.startsWith(k)) { const rest = s.slice(k.length); if (!isLetter(rest[0]) || CONNECT.test(rest) || readAmount(rest)) return { len: k.length, foods: list }; }
+  return null;
+}
+const uniq = (list, n) => [...new Set(list)].slice(0, n);
+// พิมพ์จำนวนมาด้วยแล้ว ไม่เสนอเมนูที่มีจำนวนชิ้นในชื่อ จะได้ไม่คูณซ้ำ
+const forAmount = (list, amount) => { const ok = amount ? list.filter((f) => !/ (?:[2-9]|\d\d+) (?:ชิ้น|ไม้|ตัว|สกู๊ป)$/.test(f.th)) : list; return ok.length ? ok : list; };
 
 export function parseText(text, foods) {
   const s = normalize(text);
@@ -232,8 +269,47 @@ export function parseText(text, foods) {
     const rest = s.slice(i);
     const hit = matchFood(rest, foods); // before connectors, or the noodle dish starting with one is lost
     // "ข้าวผัดหมู เซเว่น" มีหลายสูตรหลายขนาด จึงให้เลือกจากรายการแทนการเดา
+    const known = hit?.len || 0;
+    const askShop = (len, list) => {
+      const text = rest.slice(0, len).trimEnd(); i += len;
+      const amount = readAmount(s.slice(i)); if (amount) i += amount.len;
+      unknown.push({ text, shop: true, amount: amount || pending, suggestions: forAmount(list, amount || pending).slice(0, 6) });
+      pending = null;
+    };
+    const brand = brandAt(rest);
+    if (brand && brand.len >= known) {
+      // "เคเอฟซี วิงซ์แซ่บ" = "KFC วิงซ์แซ่บ"
+      const after = rest.slice(brand.len).replace(/^ +/, ''), used = rest.length - after.length, line = brand.key + ' ' + after;
+      const own = matchFood(line, foods);
+      if (own?.food.shop === brand.shop && endsClean(line.slice(own.len), foods)) {
+        i += used + own.len - brand.key.length - 1;
+        const amount = readAmount(s.slice(i)); if (amount) i += amount.len;
+        items.push({ food: own.food, ...toGrams(own.food, amount || pending) }); pending = null;
+        continue;
+      }
+      const list = shopFoods(foods, brand.shop);
+      if (list.length) {
+        let len = 0;
+        for (let m; (m = after.slice(len).match(/^ ?[^\s,;+\n\d]+/)) && !(len && (matchFood(m[0].trim(), foods) || brandAt(m[0].trim())));) len += m[0].length;
+        const q = after.slice(0, len);
+        askShop(len ? used + len : brand.len, q ? search(q, list, 12) : list);
+        continue;
+      }
+    }
+    if (!hit?.food.shop) {
+      // "ไก่ทอด KFC 2 ชิ้น" ชื่อร้านอยู่ท้าย ให้เลือกจากเมนูของร้านนั้น
+      let tail = null;
+      for (const b of BRANDS) { const m = rest.match(b.end); if (m && m[0].length > known && (!tail || m[0].length > tail.m[0].length)) tail = { b, m }; }
+      const after = tail && rest.slice(tail.m[0].length).trimStart();
+      if (tail && (!after || /^[\d,;+&/]/.test(after) || CONNECT.test(after) || readAmount(after))) {
+        const list = shopFoods(foods, tail.b.shop), found = uniq([...search(tail.m[0], list, 12), ...search(tail.m[1], list, 12)], 12);
+        if (found.length) { askShop(tail.m[0].length, found); continue; }
+      }
+      const bare = bareAt(rest, foods);
+      if (bare && bare.len > known) { askShop(bare.len, uniq(bare.foods, 12)); continue; }
+    }
     const shop = rest.match(SHOP);
-    if (shop && shop[0].length > (hit?.len || 0)) {
+    if (shop && shop[0].length > known) {
       i += shop[0].length;
       const amount = readAmount(s.slice(i));
       if (amount) i += amount.len;
@@ -263,7 +339,8 @@ export function parseText(text, foods) {
     if (/[\u0e01-\u0e2ea-z]/.test(word)) {
       const amount = readAmount(s.slice(i), true);
       if (amount) i += amount.len;
-      unknown.push({ text: word, amount: amount || pending, suggestions: search(word, foods, 4) });
+      const guess = forAmount(search(word, foods, 8), amount || pending).slice(0, 4);
+      unknown.push({ text: word, shop: guess.some((f) => f.shop), amount: amount || pending, suggestions: guess });
       pending = null;
     }
   }
@@ -277,8 +354,11 @@ function bigrams(s) {
   return r;
 }
 export function search(q, foods, limit = 20) {
-  const k = normalize(q).trim();
+  let k = normalize(q).trim();
   if (!k) return [];
+  for (const b of BRANDS) k = k.replace(b.word, (_, sp) => `${sp}${b.key} `);
+  k = k.replace(/ +/g, ' ').trim();
+  const words = k.split(' ');
   const code = k.replace(/[\s-]/g, '');
   if (/^\d{8,14}$/.test(code)) return foods.filter((f) => f.id === 'off:' + code);
   const qb = bigrams(k), best = new Map();
@@ -288,6 +368,7 @@ export function search(q, foods, limit = 20) {
     if (name === k) score = 3;
     else if (name.startsWith(k)) score = 2 + k.length / name.length / 2;
     else if (name.includes(k)) score = 1.5 + k.length / name.length / 2;
+    else if (words.length > 1 && words.every((w) => name.includes(w))) score = 1.2 + k.length / name.length / 5;
     else {
       const nb = row[2] ||= bigrams(name); let hit = 0;
       for (const b of qb) if (nb.has(b)) hit++;
@@ -296,4 +377,18 @@ export function search(q, foods, limit = 20) {
     if (score > 0.4 && score > (best.get(f) || 0)) best.set(f, score);
   }
   return [...best].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([f]) => f);
+}
+
+/* ---------- ชุดของร้านที่ปรับจำนวนได้ ---------- */
+// คืนอาหารชุดใหม่ตามจำนวนที่กินจริง หรือ null ถ้าไม่เหลืออะไรในชุด
+export function setFood(food, qtys, byId) {
+  if (food.parts.every((p, i) => p.qty === qtys[i])) return food;
+  const t = zero(); let g = 0, lo = 0, hi = 0;
+  food.parts.forEach((p, i) => {
+    const f = p.food || byId.get(p.id), w = f.units[0].g * qtys[i], n = nutrientsFor(f, w);
+    for (const k of NUTRIENTS) t[k] += n[k];
+    g += w; lo += f.lo * qtys[i]; hi += f.hi * qtys[i];
+  });
+  if (!(g > 0)) return null;
+  return { ...food, th: `${food.th} (ปรับแล้ว)`, per100: Object.fromEntries(NUTRIENTS.map((k) => [k, t[k] / g * 100])), units: [{ name: food.units[0].name, g }], lo, hi };
 }

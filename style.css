@@ -111,6 +111,13 @@ label.check input { width: 22px; height: 22px; accent-color: var(--go); flex: no
 @keyframes spin { to { transform: rotate(1turn); } }
 ol { margin: 0; padding-inline-start: 22px; display: grid; gap: 12px; }
 
+/* เมนูร้าน */
+.src { width: 100%; border-collapse: collapse; font-size: 15px; }
+.src th { text-align: start; color: var(--soft); font-weight: 600; font-size: 14px; } .src th + th, .src td + td { text-align: end; padding-inline-start: 12px; white-space: nowrap; }
+.src td, .src th { padding: 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; } .src small { display: block; overflow-wrap: anywhere; }
+.links { margin: 6px 0 0; padding-inline-start: 20px; display: grid; gap: 8px; }
+.part { display: grid; grid-template-columns: 1fr 44px 40px 44px; gap: 4px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); } .part small { display: block; } .part b { text-align: center; }
+
 /* กราฟ */
 .chart { width: 100%; display: block; overflow: visible; }
 .chart text { font-family: inherit; font-size: 13px; fill: var(--soft); }
