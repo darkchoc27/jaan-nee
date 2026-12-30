@@ -1,15 +1,15 @@
-import { FOODS } from './foods.js?v=8';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=8';
-import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=8';
-import { searchOnline } from './off.js?v=8';
+import { FOODS } from './foods.js?v=9';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=9';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=9';
+import { searchOnline } from './off.js?v=9';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
   normalize, parseText, toGrams, search, setFood, applyFix, readLabel, refit, pastMeals, fitting,
-} from './core.js?v=8';
+} from './core.js?v=9';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=8';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=8';
+} from './ai.js?v=9';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=9';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -418,7 +418,7 @@ function sourcesOf(f, seen = new Set()) {
 async function sourceSheet(f) {
   open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
   const mine = $('#sheet-title');
-  try { INFO ??= (await import('./restaurants-info.js?v=8')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  try { INFO ??= (await import('./restaurants-info.js?v=9')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
   if (!mine.isConnected || !sheet.open) return;
   const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
   open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}

@@ -1,5 +1,5 @@
 // ใช้ AI เฉพาะการอ่านรูป: AI บอกว่าเป็นเมนูอะไร กี่กรัม แล้ว core.js คำนวณจากฐานข้อมูล
-import { NUTRIENTS } from './foods.js?v=8';
+import { NUTRIENTS } from './foods.js?v=9';
 
 export const PROVIDERS = {
   gemini: { name: 'Gemini', model: 'gemini-helium', keyUrl: 'https://aistudio.google.com/apikey' },

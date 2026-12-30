@@ -1,5 +1,5 @@
 // ส่วนคำนวณล้วน ๆ ไม่แตะหน้าจอ และไม่ใช้ AI
-import { NUTRIENTS } from './foods.js?v=8';
+import { NUTRIENTS } from './foods.js?v=9';
 
 export const LABEL = {
   kcal: 'แคลอรี่', protein: 'โปรตีน', carb: 'คาร์บ', fat: 'ไขมัน',
@@ -124,6 +124,7 @@ const CONTAINER = ['ซอง', 'ห่อ', 'ถุง', 'กล่อง', '�
 const ALL_UNITS = [...new Set([...Object.keys(GENERIC), ...PIECE, ...CONTAINER])].sort((a, b) => b.length - a.length);
 const GRAM_KEYS = Object.keys(GRAM).sort((a, b) => b.length - a.length);
 const SIZES = { พิเศษ: 1.3, ใหญ่: 1.3, เล็ก: 0.7 };
+const PLATES = ['จาน', 'ชาม', 'กล่อง'];
 const CONNECT = /^(?:[\s,;+\n&/]+|และ|กับ|พร้อม|ราด)/;
 const isLetter = (c) => !!c && /[\u0e01-\u0e4ea-z]/.test(c);
 
@@ -271,7 +272,7 @@ const forAmount = (list, amount) => { const ok = amount ? list.filter((f) => !/ 
 export function parseText(text, foods) {
   const s = normalize(text);
   const items = [], unknown = [];
-  let i = 0, pending = null;
+  let i = 0, pending = null, dish = null; // dish: จานหลักที่เพิ่งอ่านและยังไม่บอกจำนวน
   while (i < s.length) {
     const rest = s.slice(i);
     const hit = matchFood(rest, foods); // before connectors, or the noodle dish starting with one is lost
@@ -328,11 +329,20 @@ export function parseText(text, foods) {
     if (c) { i += c[0].length; continue; }
 
     if (hit && endsClean(rest.slice(hit.len), foods)) {
+      const main = dish && !s.slice(dish.end, i).trim() && !s.slice(dish.end, i).includes('\n') ? dish.item : null;
       i += hit.len;
       let amount = readAmount(s.slice(i));
-      if (amount) i += amount.len; else amount = pending;
+      if (amount) i += amount.len;
+      // "ข้าวกะเพราไก่ไข่ดาว 1 จาน" จำนวนเป็นของจานข้าว ไม่ใช่ไข่ดาวทั้งจาน
+      const plate = (f) => f.units.find((u) => PLATES.includes(u.name));
+      if (main && amount && !plate(hit.food) && (amount.unit ? PLATES.includes(amount.unit.name) : amount.size !== 1)) {
+        Object.assign(main, toGrams(main.food, amount.unit ? amount : { ...amount, unit: { name: plate(main.food).name } }));
+        amount = { qty: amount.qty };
+      }
+      const item = { food: hit.food, ...toGrams(hit.food, amount || pending) };
+      items.push(item);
+      dish = !amount && !pending && plate(hit.food) ? { item, end: i } : main && !amount ? { item: main, end: i } : null;
       pending = null;
-      items.push({ food: hit.food, ...toGrams(hit.food, amount) });
       continue;
     }
     if (!hit) {
