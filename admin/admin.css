@@ -17,7 +17,8 @@ main { max-width: 980px; padding-bottom: calc(32px + env(safe-area-inset-bottom)
 .note p:first-child { white-space: pre-wrap; overflow-wrap: anywhere; }
 .note.done p:first-child { color: var(--soft); }
 .rank { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 8px 0; }
-.rank span { overflow-wrap: anywhere; }
+.rank span { overflow-wrap: anywhere; } .rank small { display: block; }
+.rank.tick { grid-template-columns: 1fr auto auto; align-items: center; }
 .rank i { grid-column: 1 / -1; height: 6px; } .rank i::before { content: ""; display: block; height: 100%; width: var(--w); min-width: 3px; background: var(--good); border-radius: 0 4px 4px 0; }
 
 .days { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 160px; border-bottom: 1px solid var(--line); margin-top: 26px; }
