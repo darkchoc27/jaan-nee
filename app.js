@@ -1,15 +1,17 @@
-import { FOODS } from './foods.js?v=9';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=9';
-import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=9';
-import { searchOnline } from './off.js?v=9';
+import { FOODS } from './foods.js?v=10';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=10';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=10';
+import { searchOnline } from './off.js?v=10';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
   normalize, parseText, toGrams, search, setFood, applyFix, readLabel, refit, pastMeals, fitting,
-} from './core.js?v=9';
+} from './core.js?v=10';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=9';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=9';
+} from './ai.js?v=10';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=10';
+import { BACKEND } from './config.js?v=10';
+import { createBackend, STATS_KEY } from './backend.js?v=10';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,6 +20,9 @@ const r2 = (v) => Math.round(v * 100) / 100;
 let db = load();
 let ai = loadAI();
 let backup = loadBackup();
+const VERSION = import.meta.url.split('?v=')[1] || '';
+const backend = createBackend(BACKEND, { storage: localStorage, fetch: (...a) => fetch(...a), today: () => dayKey() });
+let fb = { text: '', name: '', busy: false }; // ข้อความถึงเจ้าของแอปที่พิมพ์ค้างไว้
 let tab = 'today', day = dayKey(), openedOn = day;
 let intro = { step: 0, p: { sex: '', born: '', height: '', weight: '', target: '', activity: 0, rate: 0.5, addBack: true, water: 2000 } };
 let mode = 'type', browse = { q: '', group: 'ทั้งหมด' };
@@ -175,6 +180,10 @@ function backupBar() {
   return n ? `<section class="remind"><p><b>${backup.last ? `ไม่ได้สำรองมา ${n} วันแล้ว` : 'ยังไม่เคยสำรองข้อมูล'}</b><br>กดสำรอง แล้วเลือก “บันทึกไปยังไฟล์” เก็บใน iCloud Drive</p>
     <div class="row"><button class="go grow" data-a="backup">สำรองเลย</button><button data-a="backup-later">ไว้พรุ่งนี้</button></div></section>` : '';
 }
+function statsBar() {
+  return backend.needsAsk() && day === dayKey() ? `<section class="remind"><p><b>ช่วยส่งสถิติให้แอปดีขึ้นไหม</b><br>ส่งแค่ว่าวันนี้มีคนเปิดแอป ชื่อเมนูที่บันทึก และคำที่ค้นไม่เจอ ไม่มีชื่อคุณ น้ำหนัก หรือปริมาณที่กิน เปลี่ยนใจได้ในหน้าตั้งค่า</p>
+    <div class="two"><button data-a="stats-no">ไม่ส่ง</button><button data-a="stats-yes">ส่งได้</button></div></section>` : '';
+}
 function backedUp() { backup = { last: dayKey(), later: '' }; saveBackup(backup); render(); }
 function todayView() {
   const g = goals(), t = dayTotal(day), extra = bonus(day), list = db.logs[day] || [], st = streakOf(db.logs, dayKey());
@@ -184,7 +193,7 @@ function todayView() {
       ${tray(t, g, extra)}
       <p class="line num">กินไป ${fmt(t.kcal, 'kcal')} จาก ${fmt(g.kcal + extra, 'kcal')} kcal${extra ? ` (รวมจากออกกำลังกาย ${extra})` : ''}</p>
       ${st ? `<p class="line"><span class="streak">บันทึกต่อเนื่อง ${st} วัน</span></p>` : ''}</section>
-    ${backupBar()}
+    ${statsBar()}${backupBar()}
     <section class="bars" aria-label="สารอาหารอื่น">${['sugar', 'sodium', 'satfat', 'fiber'].map((k) => bar(k, t[k], g[k])).join('')}</section>
     <section class="stack">${list.length ? MEALS.filter((m) => list.some((e) => e.meal === m)).map((m) => {
     const es = list.filter((e) => e.meal === m);
@@ -304,10 +313,18 @@ function reparse() {
 }
 function addFood(f, amount) { draft.items.push({ food: f, ...toGrams(f, amount), id: newId(), manual: true }); }
 const asEntry = (x) => ({ id: newId(), meal: draft.meal, foodId: x.food.id, name: x.food.th, qty: x.qty, unit: x.unit, grams: x.grams, per100: x.food.per100, units: x.food.units, est: !!x.food.estimated, ...(x.food.fixed && { fixed: true }) });
+const BUILT_IN = new Map([...FOODS, ...PRODUCTS, ...RESTAURANTS].map((f) => [f.id, f.th]));
+const menuNames = (entries) => entries.filter((e) => !e.est && BUILT_IN.has(e.foodId)).map((e) => BUILT_IN.get(e.foodId));
+let flushTimer;
+function sendSoon(ms = 8000) { clearTimeout(flushTimer); flushTimer = setTimeout(sendStats, ms); } // รอให้พ้นช่วงกดเลิกทำก่อน
+function sendStats() { if (db.profile) backend.flush(!Object.keys(db.logs).some((k) => k < dayKey())); }
+let missTimer;
+function missSoon(find) { clearTimeout(missTimer); missTimer = setTimeout(() => { for (const w of find()) backend.miss(w); sendSoon(); }, 3000); } // พิมพ์จบแล้วจริง ๆ จึงนับ
 function log(entries, text) {
-  const k = day;
+  const k = day, names = menuNames(entries);
   db.logs[k] = [...(db.logs[k] || []), ...entries]; commit();
-  toast(text, () => { const ids = new Set(entries.map((e) => e.id)); db.logs[k] = db.logs[k].filter((e) => !ids.has(e.id)); commit(); render(); });
+  backend.menus(names); sendSoon();
+  toast(text, () => { backend.unmenus(names); const ids = new Set(entries.map((e) => e.id)); db.logs[k] = db.logs[k].filter((e) => !ids.has(e.id)); commit(); render(); });
 }
 function useAnswer(raw) {
   const { items, questions } = readFoodAnswer(raw, allFoods());
@@ -342,9 +359,16 @@ function progressView() {
 }
 
 /* ---------- ตั้งค่า ---------- */
+function feedbackView() {
+  return backend.on ? `
+    <section class="stack"><div><h2>อยากให้แอปเพิ่มหรือแก้อะไร</h2><p class="soft">เมนูที่ขาด ตัวเลขที่ผิด หรือสิ่งที่ใช้แล้วไม่ถูกใจ บอกได้เลย</p></div>
+      <label class="field" for="fb-text">ข้อความ<textarea id="fb-text" maxlength="1000" placeholder="เช่น อยากได้เมนูร้านส้มตำ">${esc(fb.text)}</textarea></label>
+      ${field('fb-name', 'ชื่อ (ไม่บังคับ)', fb.name, 'maxlength="40" autocomplete="off"')}
+      <button class="go wide" data-a="fb-send" ${fb.busy ? 'disabled' : ''}>${fb.busy ? 'กำลังส่ง' : 'ส่งข้อความ'}</button><p class="soft">เจ้าของแอปอ่านได้คนเดียว ไม่ต้องใส่ข้อมูลส่วนตัว</p></section>` : '';
+}
 function settingsView() {
   const p = db.profile;
-  return `<section class="top"><h1>ตั้งค่า</h1></section>
+  return `<section class="top"><h1>ตั้งค่า</h1></section>${feedbackView()}
     <section class="stack"><h2>เป้าหมาย</h2><div id="plan" class="stack">${planView(p)}</div>${rateView(p)}
       <div class="two">${field('s-target', 'น้ำหนักเป้าหมาย (กก.)', p.target, NUM)}${field('s-height', 'ส่วนสูง (ซม.)', p.height, NUM)}</div>
       <label class="field" for="s-activity">การขยับตัว<select id="s-activity">${ACTIVITY.map(([v, t]) => `<option value="${v}" ${p.activity === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -352,6 +376,7 @@ function settingsView() {
       <label class="check"><input type="checkbox" id="s-addback" ${p.addBack ? 'checked' : ''}><span>บวกแคลจากการออกกำลังกาย<br><small>บวกคืนครึ่งเดียว เฉพาะส่วนที่เกินจากระดับการขยับตัวด้านบน เพื่อไม่ให้นับซ้ำ</small></span></label></section>
     <section class="stack band"><div class="row"><div class="grow"><h2>AI สำหรับอ่านรูป</h2><p>${esc(PROVIDERS[ai.provider].name)}${ai.provider !== 'paste' ? (ai[ai.provider].key ? ' · ใส่ key แล้ว' : ' · ยังไม่มี key') : ''}</p></div><button data-a="ai">ตั้งค่า</button></div></section>
     <section class="stack"><h2>ข้อมูลของคุณ</h2><p>ไดอารี่อยู่ใน iPhone เครื่องนี้เท่านั้น แอปจะเตือนให้สำรองทุก 7 วัน ไฟล์สำรองไม่มี API key</p>
+      ${backend.on ? `<label class="check"><input type="checkbox" id="stats-ok" ${backend.consent ? 'checked' : ''}><span>ส่งสถิติแบบไม่ระบุชื่อ<br><small>วันที่เปิดแอป ชื่อเมนูในแอปที่บันทึก และคำที่ค้นไม่เจอ ไม่ส่งน้ำหนัก ปริมาณ หรือเมนูที่เพิ่มเอง</small></span></label>` : ''}
       <p><b>สำรองล่าสุด: ${backup.last ? dateText(backup.last) : 'ยังไม่เคย'}</b></p>
       <div class="two"><button data-a="backup">สำรองข้อมูล</button><button data-a="restore">กู้คืน</button></div><input type="file" id="restore" accept=".json,application/json">
       <button class="danger" data-a="wipe">ลบข้อมูลทั้งหมด</button></section>
@@ -418,7 +443,7 @@ function sourcesOf(f, seen = new Set()) {
 async function sourceSheet(f) {
   open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
   const mine = $('#sheet-title');
-  try { INFO ??= (await import('./restaurants-info.js?v=9')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  try { INFO ??= (await import('./restaurants-info.js?v=10')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
   if (!mine.isConnected || !sheet.open) return;
   const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
   open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}
@@ -645,8 +670,17 @@ const act = {
     backedUp(); toast('ดาวน์โหลดไฟล์สำรองแล้ว');
   },
   'backup-later': () => { backup.later = dayKey(); saveBackup(backup); render(); },
+  'stats-yes': () => { backend.setConsent(true); sendStats(); render(); toast('ขอบคุณที่ช่วยส่งสถิติ'); },
+  'stats-no': () => { backend.setConsent(false); render(); },
+  'fb-send': async () => {
+    const text = fb.text.trim(); if (!text) { toast('พิมพ์ข้อความก่อนส่ง'); $('#fb-text').focus(); return; }
+    const show = () => { if (tab === 'settings') { const y = scrollY; render(); scrollTo(0, y); } };
+    fb.busy = true; show();
+    try { await backend.feedback(text, fb.name.trim(), VERSION); if (fb.text.trim() === text) fb.text = ''; toast('ส่งแล้ว ขอบคุณที่บอก'); } catch { toast('ส่งไม่สำเร็จ ข้อความยังอยู่ ลองกดส่งอีกครั้ง'); }
+    fb.busy = false; show();
+  },
   restore: () => $('#restore').click(),
-  wipe: () => ask('ลบข้อมูลทั้งหมด', 'ไดอารี่ น้ำหนัก เมนูโปรด และ API key ในเครื่องนี้จะหายไปและกู้คืนไม่ได้ ถ้ายังไม่ได้สำรอง', 'ลบทั้งหมด', () => { wipe(); location.reload(); }),
+  wipe: () => ask('ลบข้อมูลทั้งหมด', 'ไดอารี่ น้ำหนัก เมนูโปรด และ API key ในเครื่องนี้จะหายไปและกู้คืนไม่ได้ ถ้ายังไม่ได้สำรอง', 'ลบทั้งหมด', () => { wipe(); localStorage.removeItem(STATS_KEY); location.reload(); }),
   confirm: () => { sheet.close(); onConfirm?.(); },
   close: () => sheet.close(),
 };
@@ -657,8 +691,10 @@ document.addEventListener('click', (ev) => {
 
 document.addEventListener('input', (ev) => {
   const t = ev.target, d = t.dataset;
-  if (t.id === 'q') { draft.text = t.value; reparse(); $('#unknown').innerHTML = unknownView(); refreshDraft(); }
-  else if (t.id === 'bq') { browse.q = t.value; $('#blist').innerHTML = browseList(); }
+  if (t.id === 'q') { draft.text = t.value; reparse(); $('#unknown').innerHTML = unknownView(); refreshDraft(); missSoon(() => (draft.text === t.value ? draft.unknown.filter((u) => !u.brand && !u.shop).map((u) => u.text) : [])); }
+  else if (t.id === 'bq') { browse.q = t.value; $('#blist').innerHTML = browseList(); missSoon(() => (browse.q === t.value && browse.q.trim() && !search(browse.q, allFoods(), 1).length ? [browse.q] : [])); }
+  else if (t.id === 'fb-text') fb.text = t.value;
+  else if (t.id === 'fb-name') fb.name = t.value;
   else if (t.id === 'pq') pickList(t.value);
   else if (t.id === 'note') draft.note = t.value;
   else if (d.qty) { const x = item(d.qty); if (changeQty(x, x.food.units, t.value || 0)) { $(`[data-kcal="${x.id}"]`).textContent = `${fmt(x.food.per100.kcal * x.grams / 100, 'kcal')} kcal`; $(`[data-g="${x.id}"]`).textContent = Math.round(x.grams); if (x.food.shop) $(`[data-range="${x.id}"]`).textContent = rangeText(x.food, x.grams); $('#total').innerHTML = totalView(); } }
@@ -696,6 +732,7 @@ document.addEventListener('change', async (ev) => {
     if (!next?.profile) return toast('ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอป หรือข้อมูลไม่ครบ');
     const use = () => { db = next; commit(); backedUp(); go('today'); toast('กู้คืนแล้ว'); };
     if (db.profile) ask('กู้คืนข้อมูล', `ไฟล์นี้มีบันทึก ${Object.keys(next.logs).length} วัน และจะแทนที่ข้อมูลในเครื่องทั้งหมด`, 'แทนที่ข้อมูล', use); else use();
+  } else if (t.id === 'stats-ok') { backend.setConsent(t.checked); if (t.checked) sendStats(); toast(t.checked ? 'ขอบคุณที่ช่วยส่งสถิติ' : 'หยุดส่งสถิติแล้ว');
   } else if (t.id?.startsWith('s-')) {
     const p = db.profile, k = t.id.slice(2), lim = { target: [30, 300], height: [120, 230], water: [500, 6000] }[k];
     if (k === 'addback') p.addBack = t.checked; else if (k === 'activity') p.activity = Number(t.value);
@@ -708,3 +745,4 @@ document.addEventListener('visibilitychange', () => { const now = dayKey(); if (
   if (!document.hidden && tab === 'add' && !sheet.open && untouched(draft) && draft.meal !== mealNow()) { freshMeal(); if (mode === 'fav') render(); } });
 
 render();
+if (backend.on) { setTimeout(sendStats, 2500); document.addEventListener('visibilitychange', () => { if (!document.hidden) sendSoon(1500); }); }
