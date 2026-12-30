@@ -180,7 +180,7 @@ function browseList() {
     + (list.length > shown.length ? `<button class="link" data-a="browse-all">ดูเพิ่ม (แสดง ${shown.length} จาก ${list.length.toLocaleString('en-US')})</button>` : '') + onlineView();
 }
 function foodRow(f, action, value) {
-  return `<button class="entry" data-a="${action}" data-v="${esc(value)}"><span>${esc(f.th)}<small>${f.en ? esc(f.en) + ' · ' : ''}1 ${esc(f.units[0].name)} (${f.units[0].g} g)${f.label ? ' · ฉลาก ' + labelDate(f.label) : ''}</small></span><b class="num">${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')}</b></button>`;
+  return `<button class="entry" data-a="${action}" data-v="${esc(value)}"><span>${esc(f.th)}<small>${f.en ? esc(f.en) + ' · ' : ''}1 ${esc(f.units[0].name)} (${f.units[0].g} g)${f.label ? ' · ข้อมูลเมื่อ ' + labelDate(f.label) : ''}</small></span><b class="num">${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')}</b></button>`;
 }
 // ค้นฉลากสดจาก Open Food Facts เมื่อผู้ใช้กดเท่านั้น
 let online = { q: '' };
