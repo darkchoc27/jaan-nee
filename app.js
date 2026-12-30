@@ -1,15 +1,15 @@
-import { FOODS } from './foods.js?v=7';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=7';
-import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=7';
-import { searchOnline } from './off.js?v=7';
+import { FOODS } from './foods.js?v=8';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=8';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=8';
+import { searchOnline } from './off.js?v=8';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
-  normalize, parseText, toGrams, search, setFood,
-} from './core.js?v=7';
+  normalize, parseText, toGrams, search, setFood, applyFix, readLabel, refit, pastMeals, fitting,
+} from './core.js?v=8';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=7';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=7';
+} from './ai.js?v=8';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=8';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -22,16 +22,18 @@ let tab = 'today', day = dayKey(), openedOn = day;
 let intro = { step: 0, p: { sex: '', born: '', height: '', weight: '', target: '', activity: 0, rate: 0.5, addBack: true, water: 2000 } };
 let mode = 'type', browse = { q: '', group: 'ทั้งหมด' };
 const freshDraft = () => ({ text: '', items: [], unknown: [], questions: [], meal: mealNow(), photo: null, note: '', busy: false, error: '', scanned: false });
-let draft = freshDraft();
+let draft = freshDraft(), parked = {}; // parked: ของที่ทำค้างในแท็บพิมพ์/ถ่ายรูป
+const untouched = (d) => !d || !(d.text || d.photo || d.items.some((x) => !x.removed));
 
-const foods = () => { const mine = new Set(db.custom.map((f) => f.id)); return [...db.custom, ...FOODS, ...PRODUCTS.filter((f) => !mine.has(f.id)), ...RESTAURANTS]; };
+const foods = () => { const mine = new Set(db.custom.map((f) => f.id)); return [...db.custom, ...FOODS, ...PRODUCTS.filter((f) => !mine.has(f.id)), ...RESTAURANTS].map((f) => (db.fixes[f.id] ? applyFix(f, db.fixes[f.id]) : f)); };
+const foodById = (id) => allFoods().find((f) => f.id === id);
 const menuById = new Map(RESTAURANTS.map((f) => [f.id, f]));
 const isMenu = (id) => String(id).startsWith('r:');
 // ช่วงแคลอรี่ของเมนูร้าน ตามปริมาณที่กิน
-const rangeText = (f, grams = f.units[0].g) => { const k = grams / f.units[0].g, lo = fmt(f.lo * k, 'kcal'), hi = fmt(f.hi * k, 'kcal'); return `ค่าประมาณ${lo === hi ? '' : ` ${lo}-${hi}`}`; };
+const rangeText = (f, grams = f.units[0].g) => { if (f.fixed) return 'แก้ตัวเลขเอง'; const k = grams / f.units[0].g, lo = fmt(f.lo * k, 'kcal'), hi = fmt(f.hi * k, 'kcal'); return `ค่าประมาณ${lo === hi ? '' : ` ${lo}-${hi}`}`; };
 let foodCache = { n: -1, list: [] };
 function allFoods() { // คงตัวแปรเดิมไว้ให้ดัชนีค้นหาใช้ซ้ำได้
-  if (foodCache.src !== db.custom || foodCache.n !== db.custom.length) foodCache = { src: db.custom, n: db.custom.length, list: foods() };
+  if (foodCache.src !== db.custom || foodCache.n !== db.custom.length || foodCache.fixes !== db.fixes) foodCache = { src: db.custom, n: db.custom.length, fixes: db.fixes, list: foods() };
   return foodCache.list;
 }
 function groupFoods(g) { // แยกรายการตามหมวดก่อนค้น ผลของหมวดนั้นจะได้ไม่โดนหมวดอื่นเบียด
@@ -104,7 +106,7 @@ async function checkVersion() {
   try {
     const now = document.querySelector('script[type=module]').src.split('?v=')[1];
     const live = (await (await fetch('./', { cache: 'reload' })).text()).match(/app\.js\?v=(\d+)/)?.[1];
-    if (!live || live === now || sessionStorage.tried === live || !db.profile || tab === 'settings' || browse.q || draft.text || draft.photo || active().length || sheet.open) return;
+    if (!live || live === now || sessionStorage.tried === live || !db.profile || tab === 'settings' || browse.q || !untouched(draft) || Object.values(parked).some((d) => !untouched(d)) || sheet.open) return;
     sessionStorage.tried = live; location.reload();
   } catch { /* ออฟไลน์: ใช้รุ่นเดิมต่อ */ }
 }
@@ -186,9 +188,9 @@ function todayView() {
     <section class="bars" aria-label="สารอาหารอื่น">${['sugar', 'sodium', 'satfat', 'fiber'].map((k) => bar(k, t[k], g[k])).join('')}</section>
     <section class="stack">${list.length ? MEALS.filter((m) => list.some((e) => e.meal === m)).map((m) => {
     const es = list.filter((e) => e.meal === m);
-    return `<div><div class="row"><h2 class="grow">${m}</h2><b class="num">${fmt(sum(es.map(entryN)).kcal, 'kcal')} kcal</b></div>${es.map((e) => `<button class="entry" data-a="edit" data-v="${esc(e.id)}"><span>${esc(e.name)}<small>${amountText(e)}${e.est ? ' <em class="est">AI ประเมิน</em>' : isMenu(e.foodId) ? ' <em class="est">ค่าประมาณ</em>' : ''}</small></span><b class="num">${fmt(entryN(e).kcal, 'kcal')}</b></button>`).join('')}</div>`;
+    return `<div><div class="row"><h2 class="grow">${m}</h2><b class="num">${fmt(sum(es.map(entryN)).kcal, 'kcal')} kcal</b></div>${es.map((e) => `<button class="entry" data-a="edit" data-v="${esc(e.id)}"><span>${esc(e.name)}<small>${amountText(e)}${e.est ? ' <em class="est">AI ประเมิน</em>' : e.fixed ? ' <em class="est">แก้ตัวเลขเอง</em>' : isMenu(e.foodId) ? ' <em class="est">ค่าประมาณ</em>' : ''}</small></span><b class="num">${fmt(entryN(e).kcal, 'kcal')}</b></button>`).join('')}</div>`;
   }).join('') : '<h2>ยังไม่ได้บันทึกอาหาร</h2><p class="soft">พิมพ์ เช่น “อาลูโกบี 1 ถ้วย โรตี 2 แผ่น” หรือถ่ายรูปจานอาหาร</p>'}
-      <button class="go wide" data-a="add-day">เพิ่มอาหาร</button></section>
+      <button class="go wide" data-a="add-day">เพิ่มอาหาร</button>${day === dayKey() ? '<button class="wide" data-a="fit">เหลือเท่านี้ กินอะไรได้</button>' : ''}</section>
     <section class="stack band"><div class="row"><h2 class="grow">น้ำดื่ม</h2><b class="num">${fmt(w, 'kcal')} / ${fmt(wg, 'kcal')} ml</b></div>
       <div class="glasses" aria-hidden="true">${Array.from({ length: Math.min(12, Math.ceil(wg / 250)) }, (_, i) => `<i class="${w >= (i + 1) * 250 ? 'full' : ''}"></i>`).join('')}</div>
       <div class="wrap"><button data-a="water" data-v="250">+ 1 แก้ว (250)</button><button data-a="water" data-v="500">+ 1 ขวด (500)</button><button data-a="water" data-v="-250" ${w ? '' : 'disabled'}>- 250</button></div></section>
@@ -221,7 +223,7 @@ function browseList() {
 }
 function foodRow(f, action, value) {
   if (f.shop) return `<button class="entry" data-a="${action}" data-v="${esc(value)}"><span>${esc(f.th)}<small>1 ${esc(f.units[0].name)} (${f.units[0].g} g) · <span class="est">${rangeText(f)}</span></small></span><b class="num">${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')}</b></button>`;
-  return `<button class="entry" data-a="${action}" data-v="${esc(value)}"><span>${esc(f.th)}<small>${f.en ? esc(f.en) + ' · ' : ''}1 ${esc(f.units[0].name)} (${f.units[0].g} g)${f.label ? ' · ข้อมูลเมื่อ ' + labelDate(f.label) : ''}</small></span><b class="num">${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')}</b></button>`;
+  return `<button class="entry" data-a="${action}" data-v="${esc(value)}"><span>${esc(f.th)}<small>${f.en ? esc(f.en) + ' · ' : ''}1 ${esc(f.units[0].name)} (${f.units[0].g} g)${f.fixed ? ' · <span class="est">แก้ตัวเลขเอง</span>' : f.label ? ' · ข้อมูลเมื่อ ' + labelDate(f.label) : ''}</small></span><b class="num">${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')}</b></button>`;
 }
 // ค้นฉลากสดจาก Open Food Facts เมื่อผู้ใช้กดเท่านั้น
 let online = { q: '' };
@@ -258,7 +260,7 @@ function itemRow(x) {
   return `<div class="item" data-id="${x.id}"><div class="row"><button class="name grow" data-a="swap" data-id="${x.id}" aria-label="${esc(f.th)} แตะเพื่อเปลี่ยนเมนู">${esc(f.th)}</button><b class="num" data-kcal="${x.id}">${fmt(f.per100.kcal * x.grams / 100, 'kcal')} kcal</b></div>
     <div class="amount"><button class="icon" data-a="step" data-id="${x.id}" data-v="-1" aria-label="ลดปริมาณ">−</button><input data-qty="${x.id}" ${NUM} value="${r2(x.qty)}" aria-label="ปริมาณ ${esc(f.th)}"><button class="icon" data-a="step" data-id="${x.id}" data-v="1" aria-label="เพิ่มปริมาณ">+</button>
       <select data-unit="${x.id}" aria-label="หน่วย">${us.map((u) => `<option ${u === x.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select><button class="icon danger" data-a="drop" data-id="${x.id}" aria-label="ลบ ${esc(f.th)}">✕</button></div>
-    <small><span data-g="${x.id}">${Math.round(x.grams)}</span> กรัม${f.estimated ? ' · <span class="est">ไม่มีในฐานข้อมูล ใช้ค่าที่ AI ประเมิน</span>' : ''}${f.missing?.length ? ` · <span class="est">ฉลากไม่ระบุ${f.missing.map((k) => LABEL[k]).join(' ')} จึงนับเป็น 0</span>` : ''}${x.confidence === 'low' ? ' · <span class="est">AI ไม่แน่ใจ ตรวจปริมาณอีกครั้ง</span>' : ''}${x.guessed ? ' · <span class="est">หน่วยนี้เป็นการกะ ตรวจน้ำหนักอีกครั้ง</span>' : ''}${f.shop ? ` · <span class="est" data-range="${x.id}">${rangeText(f, x.grams)}</span>` : ''}</small>${f.shop ? `<div class="wrap"><button class="chip" data-a="source" data-id="${x.id}">ดูที่มา</button>${f.parts ? `<button class="chip" data-a="parts" data-id="${x.id}">ปรับของในชุด</button>` : ''}</div>` : ''}</div>`;
+    <small><span data-g="${x.id}">${Math.round(x.grams)}</span> กรัม${f.estimated ? ' · <span class="est">ไม่มีในฐานข้อมูล ใช้ค่าที่ AI ประเมิน</span>' : ''}${f.missing?.length ? ` · <span class="est">ฉลากไม่ระบุ${f.missing.map((k) => LABEL[k]).join(' ')} จึงนับเป็น 0</span>` : ''}${x.confidence === 'low' ? ' · <span class="est">AI ไม่แน่ใจ ตรวจปริมาณอีกครั้ง</span>' : ''}${x.guessed ? ' · <span class="est">หน่วยนี้เป็นการกะ ตรวจน้ำหนักอีกครั้ง</span>' : ''}${f.shop ? ` · <span class="est" data-range="${x.id}">${rangeText(f, x.grams)}</span>` : f.fixed ? ' · <span class="est">แก้ตัวเลขเอง</span>' : ''}</small><div class="wrap"><button class="chip" data-a="fix" data-id="${x.id}">แก้สารอาหาร</button>${f.shop && !f.fixed ? `<button class="chip" data-a="source" data-id="${x.id}">ดูที่มา</button>` : ''}${f.parts ? `<button class="chip" data-a="parts" data-id="${x.id}">ปรับของในชุด</button>` : ''}</div></div>`;
 }
 function totalView() {
   const g = goals(), t = sum(active().map((x) => nutrientsFor(x.food, x.grams))), before = dayTotal(day), budget = { ...g, kcal: g.kcal + bonus(day) };
@@ -276,13 +278,18 @@ function draftView() {
       <div class="seg">${MEALS.map((m) => `<button data-a="meal" data-v="${m}" aria-pressed="${draft.meal === m}">${m}</button>`).join('')}</div>
       <button class="go wide" data-a="save">บันทึกมื้อนี้</button><button data-a="fav-save">เก็บเป็นเมนูโปรด</button></section>`;
 }
+let pastAll = false;
+// บันทึกซ้ำต้องใช้ตัวเลขล่าสุดที่ผู้ใช้แก้ไว้ (ชุดที่ปรับของข้างในแล้วไม่นับ)
+const sameFood = (name, f) => !!f && (f.th === name || f.th.slice(0, 80) === name);
+function renew(e) { const f = db.fixes[e.foodId] && foodById(e.foodId); return f && sameFood(e.name, f) ? refit(e, db.fixes[e.foodId]) : e; }
 function favView() {
   const count = new Map();
   for (const k of Object.keys(db.logs).sort().slice(-60)) for (const e of db.logs[k]) { const c = count.get(e.name) || { n: 0 }; count.set(e.name, { n: c.n + 1, e }); }
-  const often = [...count.values()].sort((a, b) => b.n - a.n).slice(0, 12);
+  const often = [...count.values()].sort((a, b) => b.n - a.n).slice(0, 12), past = pastMeals(db.logs, day, draft.meal), some = past.slice(0, pastAll ? 30 : 3);
   return `<div class="seg">${MEALS.map((m) => `<button data-a="meal" data-v="${m}" aria-pressed="${draft.meal === m}">${m}</button>`).join('')}</div>
-    <h2>เมนูโปรด</h2>${db.favs.length ? `<div>${db.favs.map((f) => `<div class="row"><button class="entry" data-a="fav-log" data-v="${esc(f.id)}"><span>${esc(f.name)}<small>${esc(f.items.map((e) => e.name).join(', '))}</small></span><b class="num">${fmt(sum(f.items.map(entryN)).kcal, 'kcal')}</b></button><button class="icon danger" data-a="fav-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.name)}">✕</button></div>`).join('')}</div>` : '<p class="soft">กด “เก็บเป็นเมนูโปรด” ตอนบันทึกอาหาร แล้วครั้งหน้าแตะครั้งเดียวจบ</p>'}
-    <h2>กินบ่อย</h2>${often.length ? `<div>${often.map(({ e, n }) => `<button class="entry" data-a="again" data-v="${esc(e.id)}"><span>${esc(e.name)}<small>${amountText(e)} · ${n} ครั้ง</small></span><b class="num">${fmt(entryN(e).kcal, 'kcal')}</b></button>`).join('')}</div>` : '<p class="soft">เมนูที่บันทึกแล้วจะมาอยู่ตรงนี้</p>'}`;
+    <h2>ทำซ้ำทั้งมื้อ</h2>${past.length ? `<div>${some.map((p) => `<button class="entry" data-a="repeat" data-day="${p.day}" data-v="${p.meal}"><span>${p.meal}${p.day === dayKey() ? 'วันนี้' : p.day === addDays(dayKey(), -1) ? 'เมื่อวาน' : ' ' + dateText(p.day)}<small>${esc(p.entries.map((e) => e.name).join(', '))}</small></span><b class="num">${fmt(sum(p.entries.map((e) => entryN(renew(e)))).kcal, 'kcal')}</b></button>`).join('')}${past.length > some.length ? '<button class="link" data-a="past-all">ดูมื้อก่อนหน้านี้</button>' : ''}</div>` : '<p class="soft">มื้อที่บันทึกแล้วจะมาอยู่ตรงนี้ แตะครั้งเดียวได้ทั้งมื้อ</p>'}
+    <h2>เมนูโปรด</h2>${db.favs.length ? `<div>${db.favs.map((f) => `<div class="row"><button class="entry" data-a="fav-log" data-v="${esc(f.id)}"><span>${esc(f.name)}<small>${esc(f.items.map((e) => e.name).join(', '))}</small></span><b class="num">${fmt(sum(f.items.map((e) => entryN(renew(e)))).kcal, 'kcal')}</b></button><button class="icon danger" data-a="fav-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.name)}">✕</button></div>`).join('')}</div>` : '<p class="soft">กด “เก็บเป็นเมนูโปรด” ตอนบันทึกอาหาร แล้วครั้งหน้าแตะครั้งเดียวจบ</p>'}
+    <h2>กินบ่อย</h2>${often.length ? `<div>${often.map(({ e: old, n }) => [renew(old), n]).map(([e, n]) => `<button class="entry" data-a="again" data-v="${esc(e.id)}"><span>${esc(e.name)}<small>${amountText(e)} · ${n} ครั้ง</small></span><b class="num">${fmt(entryN(e).kcal, 'kcal')}</b></button>`).join('')}</div>` : '<p class="soft">เมนูที่บันทึกแล้วจะมาอยู่ตรงนี้</p>'}`;
 }
 function refreshDraft() { const d = $('#draft'); if (d) d.innerHTML = draftView(); }
 function reparse() {
@@ -296,7 +303,7 @@ function reparse() {
   draft.unknown = unknown;
 }
 function addFood(f, amount) { draft.items.push({ food: f, ...toGrams(f, amount), id: newId(), manual: true }); }
-const asEntry = (x) => ({ id: newId(), meal: draft.meal, foodId: x.food.id, name: x.food.th, qty: x.qty, unit: x.unit, grams: x.grams, per100: x.food.per100, units: x.food.units, est: !!x.food.estimated });
+const asEntry = (x) => ({ id: newId(), meal: draft.meal, foodId: x.food.id, name: x.food.th, qty: x.qty, unit: x.unit, grams: x.grams, per100: x.food.per100, units: x.food.units, est: !!x.food.estimated, ...(x.food.fixed && { fixed: true }) });
 function log(entries, text) {
   const k = day;
   db.logs[k] = [...(db.logs[k] || []), ...entries]; commit();
@@ -348,7 +355,8 @@ function settingsView() {
       <p><b>สำรองล่าสุด: ${backup.last ? dateText(backup.last) : 'ยังไม่เคย'}</b></p>
       <div class="two"><button data-a="backup">สำรองข้อมูล</button><button data-a="restore">กู้คืน</button></div><input type="file" id="restore" accept=".json,application/json">
       <button class="danger" data-a="wipe">ลบข้อมูลทั้งหมด</button></section>
-    ${db.custom.length ? `<section class="stack"><h2>เมนูที่เพิ่มเอง</h2><div>${db.custom.map((f) => `<div class="row"><p class="grow">${esc(f.th)} <small>${fmt(f.per100.kcal, 'kcal')} kcal/100 g</small></p><button class="icon danger" data-a="custom-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.th)}">✕</button></div>`).join('')}</div></section>` : ''}
+    ${db.custom.length ? `<section class="stack"><h2>เมนูที่เพิ่มเอง</h2><div>${db.custom.map((f) => `<div class="row"><p class="grow">${esc(f.th)} <small>${fmt((db.fixes[f.id] || f).per100.kcal, 'kcal')} kcal/100 g</small></p><button class="icon danger" data-a="custom-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.th)}">✕</button></div>`).join('')}</div></section>` : ''}
+    ${Object.keys(db.fixes).length ? `<section class="stack"><h2>เมนูที่แก้ตัวเลขเอง</h2><p class="soft">กด ✕ เพื่อกลับไปใช้ค่าเดิมของแอป</p><div>${Object.entries(db.fixes).map(([id, f]) => `<div class="row"><p class="grow">${esc(f.name)} <small>${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')} kcal ต่อ 1 ${esc(f.units[0].name)}</small></p><button class="icon danger" data-a="unfix" data-v="${esc(id)}" aria-label="กลับไปใช้ค่าเดิมของ ${esc(f.name)}">✕</button></div>`).join('')}</div></section>` : ''}
     <section><p class="soft">ค่าอาหาร ${FOODS.length} รายการเป็นค่าประมาณจากสูตรทั่วไป แต่ละร้านต่างกันได้มาก โดยเฉพาะน้ำมัน น้ำตาล และโซเดียม ค่าน้ำตาลเป็นน้ำตาลทั้งหมด รวมที่มีตามธรรมชาติในผลไม้และนม แอปนี้ไม่ใช่คำแนะนำทางการแพทย์</p>
       <p class="soft" style="margin-top:10px">เมนูร้านอาหาร ${RESTAURANTS.length.toLocaleString('en-US')} รายการจาก 12 ร้าน เป็นค่าประมาณทั้งหมด เพราะหาตารางโภชนาการเต็มของสาขาในไทยไม่พบ กด “ดูที่มา” ที่เมนูเพื่อดูวิธีคิด ตรวจเมนูเมื่อ ${new Date(RESTAURANTS_DATE + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} แอปนี้ไม่เกี่ยวข้องกับร้านเหล่านี้</p>
       <p class="soft" style="margin-top:10px">อาหารและเครื่องดื่มในเซเว่นและร้านสะดวกซื้อ ${PRODUCTS.length.toLocaleString('en-US')} รายการ มาจากฉลากที่อาสาสมัครกรอกใน <a href="https://th.openfoodfacts.org" target="_blank" rel="noopener noreferrer">Open Food Facts</a> (สัญญาอนุญาต <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL</a>) อัปเดต ${new Date(PRODUCTS_DATE + 'T12:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} ถ้าไม่ตรงกับซองจริง ให้เชื่อซอง</p></section>`;
@@ -410,7 +418,7 @@ function sourcesOf(f, seen = new Set()) {
 async function sourceSheet(f) {
   open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
   const mine = $('#sheet-title');
-  try { INFO ??= (await import('./restaurants-info.js?v=7')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  try { INFO ??= (await import('./restaurants-info.js?v=8')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
   if (!mine.isConnected || !sheet.open) return;
   const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
   open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}
@@ -424,11 +432,68 @@ function partsView() {
   open('ของในชุด', `<p class="soft">${esc(base.th)} ใส่เท่าที่กินจริงต่อ 1 ชุด</p><div>${base.parts.map((p, i) => { const m = p.food || menuById.get(p.id), n = m.bare || m.th; return `<div class="part"><span>${esc(n)}<small>${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</small></span><button class="icon" data-a="part" data-i="${i}" data-v="-1" aria-label="ลด ${esc(n)}" ${qtys[i] ? '' : 'disabled'}>−</button><b class="num">${r2(qtys[i])}</b><button class="icon" data-a="part" data-i="${i}" data-v="1" aria-label="เพิ่ม ${esc(n)}">+</button></div>`; }).join('')}</div>
     <p class="row"><span class="grow">รวม 1 ชุด</span><b class="num">${f ? fmt(f.per100.kcal * f.units[0].g / 100, 'kcal') : 0} kcal</b></p><button class="go wide" data-a="parts-save" ${f ? '' : 'disabled'}>ใช้ตามนี้</button>`);
 }
+/* แก้สารอาหารตามหน้ากล่อง */
+let labelEdit = null;
+const PACKED = /^(แพ็ก|ขวด)$/;
+function fixSheet(src) { // src: { id, name, per100, units, missing, unit, item | entry }
+  const known = foodById(src.id), main = src.units.find((u) => u.name === 'แพ็ก' || u.name === 'ขวด') || src.units.find((u) => u.name === src.unit) || src.units[0];
+  labelEdit = { ...src, keep: sameFood(src.name, known), set: !!menuById.get(src.id)?.parts, main, basis: 'whole', n: 1, g: String(r2(main.g)), values: {}, touched: new Set() };
+  const f = labelEdit, name = esc(main.name);
+  open('แก้สารอาหาร', `<p><b>${esc(src.name)}</b></p>
+    <div class="stack"><h3>ฉลากบอกค่าต่อ</h3><div class="wrap">${[['whole', `1 ${name}`], ...(main.name !== 'หน่วยบริโภค' && (PACKED.test(main.name) || known?.pack) ? [['serving', '1 หน่วยบริโภค']] : []), ['100', '100 กรัม']].map(([v, t]) => `<button class="chip" data-a="fix-basis" data-v="${v}" aria-pressed="${v === 'whole'}">${t}</button>`).join('')}</div></div>
+    <div id="fx-n-box" hidden>${field('fx-n', `1 ${name} มีกี่หน่วยบริโภค`, 1, NUM, 'ดูบรรทัด “จำนวนหน่วยบริโภคต่อ...” บนฉลาก')}</div>
+    ${field('fx-g', `1 ${name} หนัก (กรัม)`, f.g, NUM)}
+    <div class="two">${Object.keys(LABEL).map((k) => field('fx-' + k, `${LABEL[k]} (${UNIT[k]})`, fixShown(k), NUM)).join('')}</div>
+    <p class="soft">แก้เฉพาะช่องที่ไม่ตรง ช่องที่ฉลากไม่บอกปล่อยว่างได้${f.keep ? ' แอปจะจำไว้ใช้ครั้งต่อไป รายการที่บันทึกไปแล้วในวันอื่นไม่เปลี่ยน' : ' แก้เฉพาะรายการนี้'}${f.set && f.keep ? ' ชุดนี้จะปรับของข้างในไม่ได้จนกว่าจะกลับไปใช้ค่าเดิม' : ''}</p>
+    <div id="fx-sum" class="stack">${fixSum()}</div><button class="go wide" data-a="fix-save">บันทึกตัวเลขนี้</button>${f.keep && db.fixes[src.id] ? '<button class="wide" data-a="fix-reset">กลับไปใช้ค่าเดิมของแอป</button>' : ''}`);
+}
+// ช่องที่ยังไม่ได้แตะ แปลงตามแบบฉลากที่เลือกให้เอง ช่องที่พิมพ์แล้วไม่ไปยุ่ง
+const fixExact = (k) => { const f = labelEdit; if (f.missing?.includes(k)) return null; return f.basis === '100' ? f.per100[k] : f.per100[k] * f.main.g / 100 / (f.basis === 'serving' && f.n > 0 ? f.n : 1); };
+function fixShown(k) { const v = fixExact(k); return v === null ? '' : k === 'kcal' || k === 'sodium' ? Math.round(v) : Math.round(v * 10) / 10; }
+function fixRead() {
+  const f = labelEdit, values = {};
+  for (const k of Object.keys(LABEL)) values[k] = f.touched.has(k) ? (f.values[k].trim() ? readNum(f.values[k]) : null) : fixExact(k);
+  return readLabel({ units: f.units, unit: f.main.name, g: readNum(f.g), basis: f.basis, n: f.n, values });
+}
+function fixSum() {
+  const r = fixRead(); if (r.error) return `<p class="msg over">${esc(r.error)}</p>`;
+  const g = readNum(labelEdit.g), n = nutrientsFor(r.fix, g);
+  return `<p class="row"><span class="grow">รวมทั้ง 1 ${esc(labelEdit.main.name)} (${r2(g)} g)</span><b class="num">${fmt(n.kcal, 'kcal')} kcal</b></p>${r.warnings.map((w) => `<p class="msg warn">${esc(w)}</p>`).join('')}`;
+}
+function fixRefresh(all) { if (all) for (const k of Object.keys(LABEL)) if (!labelEdit.touched.has(k)) $('#fx-' + k).value = fixShown(k); $('#fx-sum').innerHTML = fixSum(); }
+// ใส่ตัวเลขใหม่ (หรือค่าเดิมของแอป) ให้ทุกที่ที่กำลังทำอยู่
+function useFood(f, only) {
+  for (const x of [draft, ...Object.values(parked)].flatMap((d) => d.items)) {
+    if (only ? x !== only : x.food.id !== f.id || !sameFood(x.food.th, f)) continue;
+    const u = f.units.find((y) => y.name === x.unit), was = x.food.units.find((y) => y.name === x.unit);
+    if (u) { x.grams = x.qty * u.g; if (was) x.src = x.src * u.g / was.g; }
+    x.food = f; x.confidence = '';
+  }
+}
+function unfix(id) { const { [id]: _, ...rest } = db.fixes; db.fixes = rest; const f = foodById(id); if (f) useFood(f); return f; }
+
+/* เหลือเท่านี้ กินอะไรได้ */
+let fit = { from: 'ทุกร้าน', sodium: true, n: 20 };
+const SHOPS = [...new Set(RESTAURANTS.map((f) => f.shop))];
+function fitLeft() { const g = goals(), t = dayTotal(dayKey()); return { kcal: g.kcal + bonus(dayKey()) - t.kcal, sodium: g.sodium - t.sodium }; }
+function fitSheet() {
+  const l = fitLeft(); fit.n = 20;
+  if (l.kcal < 1) return open('วันนี้ครบแคลอรี่แล้ว', '<p>ถ้ายังหิว กินได้ แค่บันทึกไว้ตามจริง เกินวันเดียวไม่ได้ทำให้แผนพัง</p>');
+  open('เหลือเท่านี้ กินอะไรได้', `<div class="two"><p>แคลอรี่เหลือ<br><b class="num">${fmt(l.kcal, 'kcal')} kcal</b></p><p>โซเดียมเหลือ<br><b class="num">${l.sodium > 0 ? fmt(l.sodium, 'sodium') + ' mg' : 'เต็มแล้ว'}</b></p></div>
+    <label class="field" for="fit-from">จากร้านไหน<select id="fit-from">${['ทุกร้าน', ...SHOPS, 'เซเว่น', 'อาหารไทย', 'อาหารอินเดีย', ...(db.custom.length ? ['เมนูของฉัน'] : [])].map((s) => `<option ${s === fit.from ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+    <label class="check"><input type="checkbox" id="fit-sodium" ${fit.sodium ? 'checked' : ''}><span>ไม่ให้โซเดียมเกินด้วย</span></label><div id="fitlist">${fitList()}</div>`);
+}
+function fitList() {
+  const s = fit.from, own = { เซเว่น: (f) => f.seven, อาหารไทย: (f) => f.group === 'ไทย', อาหารอินเดีย: (f) => f.group === 'อินเดีย', เมนูของฉัน: (f) => f.group === 'ของฉัน' }[s] || ((f) => f.shop && (s === 'ทุกร้าน' || f.shop === s));
+  const list = fitting(allFoods().filter(own), fitLeft(), fit.sodium);
+  if (!list.length) return `<p class="soft">ไม่มีเมนูที่พอดีกับที่เหลือ ลองเปลี่ยนร้าน${fit.sodium ? ' หรือเอาเครื่องหมายหน้าโซเดียมออก' : ''}</p>`;
+  return `<p class="soft">${list.length.toLocaleString('en-US')} เมนู เรียงจากโปรตีนมากไปน้อย เมนูร้านเทียบจากแคลอรี่สูงสุดของช่วงประมาณ</p>${list.slice(0, fit.n).map(({ food: f, unit: u, n }) => `<button class="entry" data-a="fit-add" data-v="${esc(f.id)}" data-u="${esc(u.name)}"><span>${esc(f.th)}<small>โปรตีน ${fmt(n.protein, 'protein')} g · โซเดียม ${f.missing?.includes('sodium') ? 'ฉลากไม่ระบุ' : fmt(n.sodium, 'sodium') + ' mg'}${f.shop ? ` · <span class="est">${rangeText(f)}</span>` : ''}</small></span><b class="num">${fmt(n.kcal, 'kcal')}</b></button>`).join('')}${list.length > fit.n ? '<button class="link" data-a="fit-more">ดูเพิ่ม</button>' : ''}`;
+}
 let editing = null;
 function editSheet(e) {
   editing = { ...e };
   open(e.name, `<div class="two"><label class="field" for="e-qty">ปริมาณ<input id="e-qty" ${NUM} value="${r2(e.qty)}"></label><label class="field" for="e-unit">หน่วย<select id="e-unit">${[...e.units.map((u) => u.name), 'กรัม'].map((u) => `<option ${u === e.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></label></div>
-    <div class="seg">${MEALS.map((m) => `<button data-a="e-meal" data-v="${m}" aria-pressed="${m === e.meal}">${m}</button>`).join('')}</div><div id="e-n" class="bars">${editN()}</div>${menuById.has(e.foodId) ? '<button class="link" data-a="edit-source">ค่าประมาณ ดูที่มา</button>' : ''}
+    <div class="seg">${MEALS.map((m) => `<button data-a="e-meal" data-v="${m}" aria-pressed="${m === e.meal}">${m}</button>`).join('')}</div><div id="e-n" class="bars">${editN()}</div><div class="wrap"><button class="chip" data-a="edit-fix">แก้สารอาหาร</button>${menuById.has(e.foodId) && !e.fixed ? '<button class="chip" data-a="edit-source">ค่าประมาณ ดูที่มา</button>' : ''}</div>
     <button class="go wide" data-a="e-save">บันทึก</button><button class="wide danger" data-a="e-del">ลบรายการนี้</button>`);
 }
 function editN() { const n = entryN(editing), g = goals(); return Object.keys(LABEL).map((k) => bar(k, n[k], g[k])).join(''); }
@@ -437,9 +502,12 @@ function changeUnit(x, units, unit) { const g = gramsPer({ units }, unit); x.uni
 function changeQty(x, units, v) { const q = readNum(v); if (!(q >= 0) || q > 20000) return false; x.qty = q; x.grams = q * gramsPer({ units }, x.unit); x.guessed = false; return true; }
 
 /* ---------- การกระทำ ---------- */
+// ยังไม่ได้ใส่อะไร: เลือกมื้อตามเวลาตอนนี้ ไม่ค้างเป็นมื้อก่อน (มื้อที่เพิ่งกดเลือกเองใน 30 นาทีไม่เปลี่ยน)
+let pickedAt = 0;
+function freshMeal() { if (untouched(draft) && Date.now() - pickedAt > 18e5) draft.meal = mealNow(); }
 const item = (id) => draft.items.find((x) => x.id === id);
 const act = {
-  tab: (d) => { if (d.v === 'add' && tab === 'add') return; if (d.v === 'today') day = dayKey(); go(d.v); },
+  tab: (d) => { if (d.v === 'add' && tab === 'add') return; if (d.v === 'today') day = dayKey(); if (d.v === 'add') freshMeal(); go(d.v); },
   'i-set': (d) => { intro.p[d.k] = d.k === 'activity' ? Number(d.v) : d.v; render(); },
   'i-back': () => { intro.step--; render(); scrollTo(0, 0); },
   'i-next': () => {
@@ -450,9 +518,9 @@ const act = {
     navigator.storage?.persist?.().catch(() => {}); go('today');
   },
   day: (d) => { const k = addDays(day, Number(d.v)); if (k <= dayKey()) { day = k; render(); } },
-  'add-day': () => { draft.meal = mealNow(); go('add'); },
+  'add-day': () => { freshMeal(); go('add'); },
   water: (d) => { db.water[day] = Math.max(0, (db.water[day] || 0) + Number(d.v)); commit(); render(); },
-  mode: (d) => { if (mode === d.v) return; const meal = draft.meal; mode = d.v; draft = { ...freshDraft(), meal }; render(); },
+  mode: (d) => { if (mode === d.v) return; const meal = draft.meal; parked[mode] = draft; mode = d.v; draft = parked[mode] || freshDraft(); delete parked[mode]; draft.meal = meal; render(); },
   'pick-suggest': (d) => { const u = draft.unknown[d.i], f = allFoods().find((x) => x.id === d.v); draft.text = normalize(draft.text).replace(u.text, () => ` ${f.th} `).replace(/ +/g, ' ').trim(); reparse(); render(); },
   custom: (d) => { customBack = tab; customSheet(d.v); },
   'custom-save': () => {
@@ -467,7 +535,7 @@ const act = {
     if (customBack === 'add') { const n = normalize(name).trim(); if (mode === 'type' && normalize(draft.text).includes(n)) reparse(); else addFood(f); }
     render(); toast('เพิ่มเมนูแล้ว');
   },
-  'custom-del': (d) => { const old = db.custom; db.custom = old.filter((f) => f.id !== d.v); commit(); render(); toast('ลบเมนูแล้ว', () => { db.custom = old; commit(); render(); }); },
+  'custom-del': (d) => { const old = db.custom, was = db.fixes, { [d.v]: _, ...rest } = was; db.custom = old.filter((f) => f.id !== d.v); db.fixes = rest; commit(); render(); toast('ลบเมนูแล้ว', () => { db.custom = old; db.fixes = was; commit(); render(); }); },
   group: (d) => { browse.group = d.v; browse.n = 0; $('#browse').innerHTML = browseView(); },
   'brand-all': (d) => { browse = { q: d.v, group: 'ทั้งหมด', n: 40 }; $('#browse').innerHTML = browseView(); $('#browse').scrollIntoView({ block: 'start' }); },
   'browse-all': () => { browse.n = (browse.n || 12) + 100; $('#blist').innerHTML = browseList(); },
@@ -490,6 +558,27 @@ const act = {
     if (x) { Object.assign(x, f.shop ? toGrams(f) : { unit: 'กรัม', qty: Math.round(x.grams), grams: Math.round(x.grams) }, { food: f, guessed: false, partQty: null }); x.confidence = ''; x.manual = true; } else addFood(f);
     sheet.close(); refreshDraft();
   },
+  fix: (d) => { const x = item(d.id), f = x.food; fixSheet({ id: f.id, name: f.th, per100: f.per100, units: f.units, missing: f.missing, unit: x.unit, item: x }); },
+  'edit-fix': () => { if (!editing.units.length) editing.units = [{ name: 'ที่', g: Math.max(1, editing.grams) }]; const e = editing, f = foodById(e.foodId); fixSheet({ id: e.foodId, name: e.name, per100: e.per100, units: e.units, missing: sameFood(e.name, f) ? f.missing : [], unit: e.unit, entry: e }); },
+  'fix-basis': (d) => { labelEdit.basis = d.v; sheet.querySelectorAll('[data-a=fix-basis]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === d.v)); $('#fx-n-box').hidden = d.v !== 'serving'; fixRefresh(true); },
+  'fix-save': () => {
+    const f = labelEdit, r = fixRead(); if (r.error) return sheetError(r.error);
+    if (f.keep) { db.fixes = { ...db.fixes, [f.id]: { name: f.name, ...r.fix } }; useFood(foodById(f.id)); } else if (f.item) useFood(applyFix(f.item.food, r.fix), f.item);
+    if (f.entry) db.logs[day] = db.logs[day].map((e) => (e.id === f.entry.id ? cleanEntry(refit(f.entry, r.fix)) : e));
+    commit(); sheet.close(); if (f.entry) render(); else refreshDraft();
+    toast(f.keep ? 'แก้แล้ว ครั้งต่อไปใช้ตัวเลขนี้' : 'แก้เฉพาะรายการนี้แล้ว');
+  },
+  'fix-reset': () => {
+    const s = labelEdit, f = unfix(s.id);
+    if (s.entry && f) db.logs[day] = db.logs[day].map((e) => (e.id === s.entry.id ? cleanEntry({ ...refit(s.entry, f), fixed: false }) : e));
+    commit(); sheet.close(); if (s.entry) render(); else refreshDraft(); toast('กลับไปใช้ค่าเดิมแล้ว');
+  },
+  unfix: (d) => { const old = db.fixes; unfix(d.v); commit(); render(); toast('กลับไปใช้ค่าเดิมแล้ว', () => { db.fixes = old; const f = foodById(d.v); if (f) useFood(f); commit(); render(); }); },
+  fit: () => fitSheet(),
+  'fit-more': () => { fit.n += 40; $('#fitlist').innerHTML = fitList(); },
+  'fit-add': (d) => { const f = foodById(d.v); sheet.close(); if (mode !== 'type') act.mode({ v: 'type' }); freshMeal(); addFood(f, { qty: 1, unit: { name: d.u } }); go('add'); $('#draft').scrollIntoView({ block: 'start' }); toast('ตรวจปริมาณ แล้วกดบันทึกมื้อนี้'); },
+  repeat: (d) => { const xs = (db.logs[d.day] || []).filter((e) => e.meal === d.v); if (!xs.length) return; log(xs.map((e) => ({ ...renew(e), id: newId(), meal: draft.meal })), `บันทึกมื้อ${draft.meal} ${xs.length} รายการแล้ว`); go('today'); },
+  'past-all': () => { pastAll = true; render(); },
   source: (d) => sourceSheet(item(d.id).food),
   'edit-source': () => sourceSheet(menuById.get(editing.foodId)),
   parts: (d) => partsSheet(item(d.id)),
@@ -502,7 +591,7 @@ const act = {
   },
   step: (d) => { const x = item(d.id), by = x.unit === 'กรัม' ? 10 : 0.5; changeQty(x, x.food.units, Math.max(by, r2(x.qty + by * Number(d.v)))); refreshDraft(); $(`[data-a=step][data-id="${d.id}"][data-v="${d.v}"]`)?.focus({ preventScroll: true }); },
   drop: (d) => { const x = item(d.id); if (x.manual) draft.items = draft.items.filter((y) => y !== x); else x.removed = true; draft.questions = draft.questions.filter((q) => q.target !== d.id); refreshDraft(); },
-  meal: (d) => { draft.meal = d.v; document.querySelectorAll('[data-a=meal]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === d.v)); },
+  meal: (d) => { draft.meal = d.v; pickedAt = Date.now(); if (mode === 'fav') return render(); document.querySelectorAll('[data-a=meal]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === d.v)); },
   answer: (d) => {
     const q = draft.questions[d.i], o = q.options[d.j], x = item(q.target); if (!x) return;
     q.base ??= { food: x.food, grams: x.grams }; // ตอบใหม่ได้โดยเริ่มจากค่าเดิม
@@ -513,13 +602,13 @@ const act = {
   },
   save: () => {
     const xs = active().filter((x) => x.grams > 0); if (!xs.length) return toast('ใส่ปริมาณก่อนบันทึก');
-    log(xs.map(asEntry), `บันทึกมื้อ${draft.meal}แล้ว`); draft = freshDraft(); go('today');
+    log(xs.map(asEntry), `บันทึกมื้อ${draft.meal}แล้ว`); draft = freshDraft(); pickedAt = 0; go('today');
   },
   'fav-save': () => { const xs = active().filter((x) => x.grams > 0); if (!xs.length) return; open('เก็บเป็นเมนูโปรด', `${field('f-name', 'ชื่อ', xs.map((x) => x.food.th).join(' + ').slice(0, 60), 'maxlength="60"')}<button class="go wide" data-a="fav-ok">เก็บ</button>`); },
   'fav-ok': () => { db.favs.push({ id: newId(), name: $('#f-name').value.trim() || 'เมนูโปรด', items: active().filter((x) => x.grams > 0).map(asEntry) }); commit(); sheet.close(); toast('เก็บเป็นเมนูโปรดแล้ว'); },
-  'fav-log': (d) => { const f = db.favs.find((x) => x.id === d.v); log(f.items.map((e) => ({ ...e, id: newId(), meal: draft.meal })), `บันทึก${f.name}แล้ว`); go('today'); },
+  'fav-log': (d) => { const f = db.favs.find((x) => x.id === d.v); log(f.items.map((e) => ({ ...renew(e), id: newId(), meal: draft.meal })), `บันทึก${f.name}แล้ว`); go('today'); },
   'fav-del': (d) => { const old = db.favs; db.favs = old.filter((f) => f.id !== d.v); commit(); render(); toast('ลบเมนูโปรดแล้ว', () => { db.favs = old; commit(); render(); }); },
-  again: (d) => { const e = Object.values(db.logs).flat().find((x) => x.id === d.v); log([{ ...e, id: newId(), meal: draft.meal }], `บันทึก${e.name}แล้ว`); go('today'); },
+  again: (d) => { const e = Object.values(db.logs).flat().find((x) => x.id === d.v); log([{ ...renew(e), id: newId(), meal: draft.meal }], `บันทึก${e.name}แล้ว`); render(); }, // อยู่หน้าเดิม กดต่อได้อีกหลายอย่าง
   scan: async () => {
     const mine = draft, p = ai.provider; mine.busy = true; mine.error = ''; mine.items = []; mine.questions = []; mine.scanned = false; render();
     try {
@@ -573,6 +662,11 @@ document.addEventListener('input', (ev) => {
   else if (t.id === 'pq') pickList(t.value);
   else if (t.id === 'note') draft.note = t.value;
   else if (d.qty) { const x = item(d.qty); if (changeQty(x, x.food.units, t.value || 0)) { $(`[data-kcal="${x.id}"]`).textContent = `${fmt(x.food.per100.kcal * x.grams / 100, 'kcal')} kcal`; $(`[data-g="${x.id}"]`).textContent = Math.round(x.grams); if (x.food.shop) $(`[data-range="${x.id}"]`).textContent = rangeText(x.food, x.grams); $('#total').innerHTML = totalView(); } }
+  else if (t.id?.startsWith('fx-')) {
+    const k = t.id.slice(3), f = labelEdit;
+    if (k === 'g') f.g = t.value; else if (k === 'n') f.n = readNum(t.value); else { f.touched.add(k); f.values[k] = t.value; }
+    fixRefresh(k === 'n');
+  }
   else if (t.id === 'e-qty') { if (changeQty(editing, editing.units, t.value || 0)) $('#e-n').innerHTML = editN(); }
   else if (t.id === 'rate') {
     const p = db.profile || intro.p; p.rate = Number(t.value); if (db.profile) commit();
@@ -585,6 +679,7 @@ document.addEventListener('change', async (ev) => {
   const t = ev.target, d = t.dataset;
   if (d.unit) { const x = item(d.unit); changeUnit(x, x.food.units, t.value); refreshDraft(); }
   else if (t.id === 'e-unit') { changeUnit(editing, editing.units, t.value); $('#e-qty').value = editing.qty; $('#e-n').innerHTML = editN(); }
+  else if (t.id === 'fit-from' || t.id === 'fit-sodium') { if (t.id === 'fit-from') fit.from = t.value; else fit.sodium = t.checked; fit.n = 20; $('#fitlist').innerHTML = fitList(); }
   else if (t.id === 'photo') { const f = pickFile(t); if (!f) return; const mine = draft; try { const p = await shrink(f); Object.assign(mine, { photo: p, items: [], questions: [], scanned: false, error: '' }); } catch (e) { mine.error = e.message; } if (draft === mine) render(); }
   else if (t.id === 'health-shot') {
     const f = pickFile(t); if (!f) return; $('#health-busy').hidden = false; $('#sheet-error').hidden = true;
@@ -609,6 +704,7 @@ document.addEventListener('change', async (ev) => {
   }
 });
 // เปิดค้างไว้ข้ามคืน: เลื่อนไปวันใหม่ให้เอง
-document.addEventListener('visibilitychange', () => { const now = dayKey(); if (!document.hidden && now !== openedOn) { if (day === openedOn) day = now; openedOn = now; if (tab !== 'add' && !sheet.open) render(); } });
+document.addEventListener('visibilitychange', () => { const now = dayKey(); if (!document.hidden && now !== openedOn) { if (day === openedOn) day = now; openedOn = now; if (tab !== 'add' && !sheet.open) render(); }
+  if (!document.hidden && tab === 'add' && !sheet.open && untouched(draft) && draft.meal !== mealNow()) { freshMeal(); if (mode === 'fav') render(); } });
 
 render();

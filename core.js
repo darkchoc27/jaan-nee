@@ -1,5 +1,5 @@
 // ส่วนคำนวณล้วน ๆ ไม่แตะหน้าจอ และไม่ใช้ AI
-import { NUTRIENTS } from './foods.js?v=7';
+import { NUTRIENTS } from './foods.js?v=8';
 
 export const LABEL = {
   kcal: 'แคลอรี่', protein: 'โปรตีน', carb: 'คาร์บ', fat: 'ไขมัน',
@@ -438,4 +438,62 @@ export function setFood(food, qtys, byId) {
   });
   if (!(g > 0)) return null;
   return { ...food, th: `${food.th} (ปรับแล้ว)`, per100: Object.fromEntries(NUTRIENTS.map((k) => [k, t[k] / g * 100])), units: [{ name: food.units[0].name, g }], lo, hi };
+}
+
+/* ---------- ตัวเลขที่ผู้ใช้แก้เองตามฉลาก ---------- */
+export function applyFix(food, fix) {
+  return fix ? { ...food, per100: fix.per100, units: fix.units, missing: fix.missing || [], parts: null, estimated: false, fixed: true } : food;
+}
+// ค่าบนฉลาก -> ค่าที่แอปเก็บ  basis: whole = ทั้งแพ็ก, serving = ต่อหน่วยบริโภค (แพ็กละ n หน่วย), 100 = ต่อ 100 กรัม
+export function readLabel({ units, unit, g, basis, n = 1, values }) {
+  if (!(g > 0 && g <= 5000)) return { error: 'ใส่น้ำหนักเป็นกรัม มากกว่า 0 และไม่เกิน 5,000' };
+  if (basis === 'serving' && !(n > 0 && n <= 100)) return { error: 'ใส่จำนวนหน่วยบริโภคให้ถูกต้อง' };
+  const per = basis === '100' ? 100 : basis === 'serving' ? g / n : g, per100 = zero(), missing = [];
+  for (const k of NUTRIENTS) {
+    const v = values[k];
+    if (v === null) { if (k === 'kcal') return { error: 'ใส่แคลอรี่ก่อน' }; missing.push(k); continue; }
+    if (!(v >= 0)) return { error: `ช่อง${LABEL[k]}ต้องเป็นตัวเลข` };
+    per100[k] = v / per * 100;
+  }
+  if (per100.kcal > 900.5) return { error: 'แคลอรี่สูงเกินไปเมื่อเทียบกับน้ำหนัก ตรวจว่าเลือก “ฉลากบอกค่าต่อ” ถูกไหม' };
+  if (per100.protein + per100.carb + per100.fat > 105) return { error: 'โปรตีน คาร์บ และไขมันรวมกันหนักกว่าอาหาร ตรวจตัวเลขหรือน้ำหนักอีกครั้ง' };
+  const has = (...ks) => ks.every((k) => !missing.includes(k)), at = (k) => per100[k] * g / 100, warnings = [];
+  const energy = 4 * at('protein') + 4 * at('carb') + 9 * at('fat');
+  if (has('protein', 'carb', 'fat') && Math.abs(energy - at('kcal')) > Math.max(30, at('kcal') * 0.2)) warnings.push(`โปรตีน คาร์บ และไขมันรวมกันได้ราว ${fmt(energy, 'kcal')} kcal ไม่ใกล้กับ ${fmt(at('kcal'), 'kcal')} ถ้าตรงตามฉลากแล้วก็บันทึกได้เลย`);
+  if (has('sugar', 'carb') && at('sugar') > at('carb') + 1) warnings.push('น้ำตาลมากกว่าคาร์บ ปกติน้ำตาลนับรวมอยู่ในคาร์บ');
+  if (has('satfat', 'fat') && at('satfat') > at('fat') + 0.5) warnings.push('ไขมันอิ่มตัวมากกว่าไขมันทั้งหมด');
+  return { fix: { per100, missing, units: units.map((u) => (u.name === unit ? { ...u, g } : basis === 'serving' && u.name === 'หน่วยบริโภค' ? { ...u, g: g / n } : { ...u })) }, warnings };
+}
+// ใช้ตัวเลขใหม่กับรายการที่เคยบันทึก โดยกินเท่าเดิม
+export function refit(entry, fix) {
+  const u = fix.units.find((x) => x.name === entry.unit);
+  return { ...entry, per100: fix.per100, units: fix.units, grams: u ? entry.qty * u.g : entry.grams, est: false, fixed: true };
+}
+
+/* ---------- ทำซ้ำทั้งมื้อ ---------- */
+export function pastMeals(logs, day, meal, back = 14) {
+  const seen = new Set(), out = [];
+  for (let i = 0, k = day; i <= back; i++, k = addDays(k, -1)) {
+    const by = new Map();
+    for (const e of logs[k] || []) by.set(e.meal, [...(by.get(e.meal) || []), e]);
+    for (const [m, entries] of by) {
+      if (i === 0 && m === meal) continue;
+      const sign = entries.map((e) => e.name + '|' + Math.round(e.grams)).sort().join();
+      if (!seen.has(sign) || (m === meal && !out.some((o) => o.sign === sign && o.meal === meal))) { seen.add(sign); out.push({ day: k, meal: m, entries, sign }); }
+    }
+  }
+  const same = out.filter((o) => o.meal === meal), signs = new Set(same.map((o) => o.sign));
+  return [...same, ...out.filter((o) => o.meal !== meal && !signs.has(o.sign))];
+}
+
+/* ---------- เหลือเท่านี้ กินอะไรได้ ---------- */
+// เมนูร้านคิดจากค่าสูงสุดของช่วงประมาณ และไม่เอาฉลากที่ไม่ระบุตัวเลขที่ใช้เทียบ
+export function fitting(foods, left, useSodium = true) {
+  const out = [];
+  for (const f of foods) {
+    const u = f.units.find((x) => x.name === 'แพ็ก' || x.name === 'ขวด') || f.units[0], n = nutrientsFor(f, u.g), top = f.shop && !f.fixed ? f.hi : n.kcal;
+    if (f.missing?.includes('kcal') || top > left.kcal || (useSodium && (n.sodium > left.sodium || f.missing?.includes('sodium')))) continue;
+    out.push({ food: f, unit: u, n });
+  }
+  return out.sort((a, b) => b.n.protein - a.n.protein || a.n.kcal - b.n.kcal);
 }
