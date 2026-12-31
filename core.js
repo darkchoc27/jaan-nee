@@ -1,5 +1,5 @@
 // ส่วนคำนวณล้วน ๆ ไม่แตะหน้าจอ และไม่ใช้ AI
-import { NUTRIENTS } from './foods.js?v=16';
+import { NUTRIENTS } from './foods.js?v=17';
 
 export const LABEL = {
   kcal: 'แคลอรี่', protein: 'โปรตีน', carb: 'คาร์บ', fat: 'ไขมัน',
@@ -151,10 +151,10 @@ export function normalize(s) {
 }
 
 const WORDNUM = { หนึ่ง: 1, สอง: 2, สาม: 3, สี่: 4, ห้า: 5, หก: 6, เจ็ด: 7, แปด: 8, เก้า: 9, สิบ: 10 };
-const GRAM = { กิโลกรัม: 1000, กรัม: 1, กก: 1000, มิลลิลิตร: 1, มล: 1, kg: 1000, ml: 1, g: 1, ก: 1 };
+const GRAM = { กิโลกรัม: 1000, กรัม: 1, กก: 1000, ขีด: 100, มิลลิลิตร: 1, มล: 1, kg: 1000, ml: 1, g: 1, ก: 1 };
 const GENERIC = { ช้อนโต๊ะ: 15, ช้อนชา: 5, ช้อน: 15, ทัพพี: 60, ถ้วย: 200, ชาม: 400, จาน: 300, แก้ว: 250 };
 const PIECE = ['ชิ้น', 'แผ่น', 'ลูก', 'ฟอง', 'ใบ', 'อัน', 'ตัว', 'ไม้', 'เม็ด', 'ก้อน', 'ม้วน', 'หัว', 'ฝัก'];
-const CONTAINER = ['ซอง', 'ห่อ', 'ถุง', 'กล่อง', 'กระป๋อง', 'ขวด', 'กำมือ', 'สกู๊ป', 'หลอด', 'คู่', 'จับ', 'ชามเล็ก', 'แพ็ก', 'แพ็ค', 'ถาด'];
+const CONTAINER = ['ซอง', 'ห่อ', 'ถุง', 'กล่อง', 'กระป๋อง', 'ขวด', 'กำมือ', 'สกู๊ป', 'หลอด', 'คู่', 'จับ', 'ชามเล็ก', 'แพ็ก', 'แพ็ค', 'ถาด', 'กระทง', 'มัด', 'กระบอก', 'โคน', 'แท่ง'];
 const ALL_UNITS = [...new Set([...Object.keys(GENERIC), ...PIECE, ...CONTAINER])].sort((a, b) => b.length - a.length);
 const GRAM_KEYS = Object.keys(GRAM).sort((a, b) => b.length - a.length);
 const SIZES = { พิเศษ: 1.3, ใหญ่: 1.3, เล็ก: 0.7 };
@@ -211,6 +211,9 @@ export function toGrams(food, amount) {
   const done = (name, g, guessed) => ({ qty: qty * size, unit: name, grams: qty * size * g, guessed });
   const own = food.units.find((u) => u.name === unit.name) || (unit.name === 'ช้อน' && food.units.find((u) => u.name === 'ช้อนโต๊ะ'));
   if (own) return done(own.name, own.g);
+  // "1 จาน" ของเมนูที่ขายเป็นจานเล็ก หมายถึง 1 ที่ และ "จานเล็ก" ไม่ต้องลดซ้ำ
+  const mini = food.units.find((u) => u.name === unit.name + 'เล็ก'), full = size < 1 ? 1 : size;
+  if (mini) return { qty: qty * full, unit: mini.name, grams: qty * full * mini.g };
   // สินค้าสำเร็จรูป: 1 กล่อง/ขวด/ห่อ หมายถึงทั้งแพ็ก
   if (food.pack && (CONTAINER.includes(unit.name) || ['จาน', 'ชาม', 'ถ้วย', 'แก้ว'].includes(unit.name))) {
     const whole = food.units.find((u) => u.name === 'แพ็ก' || u.name === 'ขวด') || first;
@@ -270,6 +273,9 @@ const BRANDS = [
   ['Sushiro', 'sushiro|ซูชิโร่|ซูชิโร'], ['Katsu Midori', 'katsu midori|katsumidori|คัตสึมิโดริ|คัทสึมิโดริ|คัตสึ มิโดริ'],
   ['พาสต้าอาม่า', 'พาสต้าอาม่า|พาสต้า อาม่า|pasta ama'], ['บอนชอน', 'บอนชอน|bonchon'],
   ['กูกูชิกเก้น', 'กูกูชิกเก้น|กูกู ชิกเก้น|กูกูชิคเก้น|gugu chicken|กูกู|gugu'], ['ไก่ย่างห้าดาว', 'ไก่ย่างห้าดาว|ไก่ย่าง ห้าดาว|ไก่ย่าง5ดาว|ไก่ย่าง 5 ดาว|ห้าดาว|5 ดาว|5ดาว|five star'],
+  ['Starbucks', 'starbucks|starbuck|สตาร์บัคส์|สตาร์บัค|สตาร์บัก|สตาบัค'], ['Café Amazon', 'café amazon|cafe amazon|คาเฟ่ อเมซอน|คาเฟ่อเมซอน|คาเฟ่อเมซ่อน|อเมซอน|อเมซ่อน|amazon'],
+  ['ชาพะยอม', 'ชาพะยอม|ชา พะยอม|ชาพยอม|chapayom|cha payom'], ['One To Two Coffee', 'one to two coffee|one to two|onetotwo|one2two|1:2 coffee|1:2|วันทูทู คอฟฟี่|วันทูทูคอฟฟี่|วันทูทู'],
+  ['All Café', 'all café|all cafe|allcafé|allcafe|ออลล์ คาเฟ่|ออลล์คาเฟ่|ออล คาเฟ่|ออลคาเฟ่'], ['KOI Thé', 'koi thé|koi the|โคอิ เตะ|โคอิเตะ|โคอิ|koi'], ['Kamu', 'kamu tea|kamutea|kamu|คามุ'],
 ].map(([shop, long, short]) => ({ shop, key: normalize(shop), long, short }));
 const AFTER = '(?![\u0e01-\u0e4ea-z])';
 for (const b of BRANDS) {
@@ -484,9 +490,30 @@ export function setFood(food, qtys, byId) {
   return { ...food, th: `${food.th} (ปรับแล้ว)`, per100: Object.fromEntries(NUTRIENTS.map((k) => [k, t[k] / g * 100])), units: [{ name: food.units[0].name, g }], lo, hi };
 }
 
+/* ---------- เครื่องดื่มที่เลือกขนาด ความหวาน และท็อปปิ้งได้ ---------- */
+export const SWEET = [0, 25, 50, 100];
+// ตัวเลขของ 1 แก้ว: size = ลำดับขนาด, sweet = % ของน้ำตาลที่เติม (น้ำตาลจากนมและผงสำเร็จยังอยู่), tops = ท็อปปิ้งที่เลือก
+function pour(cup, size, sweet, tops) {
+  const s = cup.sizes[size], n = s.z ? s.n.map((v, i) => s.z[i] + (v - s.z[i]) * sweet / 100) : [...s.n], k = s.n[0] > 0 ? n[0] / s.n[0] : 1;
+  let g = s.g, lo = s.lo * k, hi = s.hi * k;
+  for (const t of tops) { t.n.forEach((v, i) => { n[i] += v; }); g += t.g; lo += t.n[0] * 0.85; hi += t.n[0] * 1.15; }
+  return { per100: Object.fromEntries(NUTRIENTS.map((key, i) => [key, n[i] / g * 100])), units: [{ name: 'แก้ว', g }], lo: Math.min(lo, n[0]), hi: Math.max(hi, n[0]) };
+}
+export const cupBase = (food) => ({ ...food, ...pour(food.cup, food.cup.def, food.cup.normal, []) });
+export function cupFood(food, { size, sweet, tops = [] } = {}) {
+  const c = food.cup, at = size ?? c.def, pct = sweet ?? c.normal, s = c.sizes[at], picked = c.tops.filter((t) => tops.includes(t.id));
+  const how = [at !== c.def && s.name, s.z && pct !== c.normal && (pct ? `หวาน ${pct}%` : 'ไม่หวาน')].filter(Boolean), named = (list) => `${food.th} (${list.join(', ')})`;
+  let said = [...how, ...picked.map((t) => t.th)];
+  if (picked.length && named(said).length > 80) said = [...how, `ท็อปปิ้ง ${picked.length}`]; // บันทึกเก็บชื่อได้ 80 ตัวอักษร
+  if (!said.length) return food;
+  let th = named(said);
+  if (th.length > 80) { const end = `… (${said.join(', ')})`; th = food.th.slice(0, 81 - end.length).replace(/ [^ ]*$/, '') + end; }
+  return { ...food, th, ...pour(c, at, pct, picked) };
+}
+
 /* ---------- ตัวเลขที่ผู้ใช้แก้เองตามฉลาก ---------- */
 export function applyFix(food, fix) {
-  return fix ? { ...food, per100: fix.per100, units: fix.units, missing: fix.missing || [], parts: null, estimated: false, fixed: true } : food;
+  return fix ? { ...food, per100: fix.per100, units: fix.units, missing: fix.missing || [], parts: null, cup: null, estimated: false, fixed: true } : food;
 }
 // ค่าบนฉลาก -> ค่าที่แอปเก็บ  basis: whole = ทั้งแพ็ก, serving = ต่อหน่วยบริโภค (แพ็กละ n หน่วย), 100 = ต่อ 100 กรัม
 export function readLabel({ units, unit, g, basis, n = 1, values }) {
@@ -535,7 +562,7 @@ export function pastMeals(logs, day, meal, back = 14) {
 export function fitting(foods, left, useSodium = true) {
   const out = [];
   for (const f of foods) {
-    const u = f.units.find((x) => x.name === 'แพ็ก' || x.name === 'ขวด') || f.units[0], n = nutrientsFor(f, u.g), top = f.shop && !f.fixed ? f.hi : n.kcal;
+    const u = f.units.find((x) => x.name === 'แพ็ก' || x.name === 'ขวด') || f.units[0], n = nutrientsFor(f, u.g), top = f.hi != null && !f.fixed ? f.hi : n.kcal;
     if (f.missing?.includes('kcal') || top > left.kcal || (useSodium && (n.sodium > left.sodium || f.missing?.includes('sodium')))) continue;
     out.push({ food: f, unit: u, n });
   }
