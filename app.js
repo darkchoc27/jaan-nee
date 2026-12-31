@@ -1,18 +1,18 @@
-import { FOODS } from './foods.js?v=15';
-import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=15';
-import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=15';
-import { searchOnline } from './off.js?v=15';
+import { FOODS } from './foods.js?v=16';
+import { PRODUCTS, PRODUCTS_DATE } from './products.js?v=16';
+import { RESTAURANTS, RESTAURANTS_DATE } from './restaurants.js?v=16';
+import { searchOnline } from './off.js?v=16';
 import {
   LABEL, UNIT, zero, nutrientsFor, sum, dayKey, addDays, goalsFor, activityBonus, assess, fmt, streakOf,
   normalize, parseText, toGrams, search, setFood, applyFix, readLabel, refit, pastMeals, fitting, verdict, weekReport, topSources,
   ageOn, bornOk,
-} from './core.js?v=15';
+} from './core.js?v=16';
 import {
   PROVIDERS, FOOD_SCHEMA, HEALTH_SCHEMA, HEALTH_PROMPT, foodPrompt, pastePrompt, extractJson, readFoodAnswer, readHealthAnswer, askAI, shrink,
-} from './ai.js?v=15';
-import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=15';
-import { BACKEND } from './config.js?v=15';
-import { createBackend, STATS_KEY } from './backend.js?v=15';
+} from './ai.js?v=16';
+import { MEALS, load, save, loadAI, saveAI, wipe, clean, cleanEntry, newId, loadBackup, saveBackup, backupDue } from './store.js?v=16';
+import { BACKEND } from './config.js?v=16';
+import { createBackend, STATS_KEY } from './backend.js?v=16';
 
 const $ = (q, el = document) => el.querySelector(q);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -136,8 +136,9 @@ function rateView(p) {
   return `<label class="field" for="rate">ความเร็วในการลด <span class="num">${p.rate ? `${p.rate} กก./สัปดาห์` : 'ไม่ลด รักษาน้ำหนัก'}</span>
     <input type="range" id="rate" min="0" max="1" step="0.05" value="${p.rate}"></label><p class="soft">0.25-0.5 กก./สัปดาห์ ทำต่อเนื่องได้ง่ายกว่าและหิวน้อยกว่า</p>`;
 }
+const SAMPLE = [{ kcal: 740, protein: 38, carb: 96, fat: 20, sugar: 14, sodium: 1150, fiber: 11, satfat: 6 }, { kcal: 1500, protein: 95, carb: 175, fat: 47, sugar: 38, sodium: 2000, fiber: 25, satfat: 17 }];
 const INTRO = [
-  { title: 'รู้ว่าจานนี้มีอะไร', body: () => `<p>ถ่ายรูปหรือพิมพ์ชื่ออาหารไทยและอินเดีย แล้วดูแคลอรี่กับสารอาหารเทียบกับเป้าของคุณ</p>${tray({ kcal: 740, protein: 38, carb: 96, fat: 20, sugar: 14, sodium: 1150, fiber: 11, satfat: 6 }, { kcal: 1500, protein: 95, carb: 175, fat: 47, sugar: 38, sodium: 2000, fiber: 25, satfat: 17 })}<p class="soft">ตัวเลขเป็นค่าประมาณ ไม่ใช่คำแนะนำทางการแพทย์ ถ้าตั้งครรภ์ มีโรคประจำตัว หรือเคยมีปัญหาการกิน ควรปรึกษาแพทย์ก่อนลดน้ำหนัก</p>
+  { title: 'รู้ว่าจานนี้มีอะไร', body: () => `<p>ถ่ายรูปหรือพิมพ์ชื่ออาหารไทยและอินเดีย แล้วดูแคลอรี่กับสารอาหารเทียบกับเป้าของคุณ</p>${tray(...SAMPLE)}<p class="soft">ตัวเลขเป็นค่าประมาณ ไม่ใช่คำแนะนำทางการแพทย์ ถ้าตั้งครรภ์ มีโรคประจำตัว หรือเคยมีปัญหาการกิน ควรปรึกษาแพทย์ก่อนลดน้ำหนัก</p>
     <button class="link" data-a="restore">มีไฟล์สำรองอยู่แล้ว กู้คืน</button><input type="file" id="restore" accept=".json,application/json">`, ok: () => true },
   { title: 'เพศที่ใช้คำนวณ', body: (p) => `<p class="soft">ใช้ในสูตรคำนวณพลังงานเท่านั้น</p>${[['female', 'หญิง'], ['male', 'ชาย']].map(([v, t]) => `<button class="choice" data-a="i-set" data-k="sex" data-v="${v}" aria-pressed="${p.sex === v}">${t}</button>`).join('')}`, ok: (p) => p.sex },
   { title: 'ข้อมูลร่างกาย', body: (p) => `${field('born', 'วันเกิด', p.born, `type="date" max="${dayKey()}" min="1920-01-01"`)}<div class="two">${field('height', 'ส่วนสูง (ซม.)', p.height, NUM)}${field('weight', 'น้ำหนัก (กก.)', p.weight, NUM)}</div>`,
@@ -145,6 +146,7 @@ const INTRO = [
   { title: 'ปกติขยับตัวแค่ไหน', body: (p) => ACTIVITY.map(([v, t, d]) => `<button class="choice" data-a="i-set" data-k="activity" data-v="${v}" aria-pressed="${p.activity === v}">${t}<small>${d}</small></button>`).join(''), ok: (p) => p.activity },
   { title: 'อยากไปถึงน้ำหนักเท่าไร', body: (p) => `${field('target', 'น้ำหนักเป้าหมาย (กก.)', p.target, NUM, `ตอนนี้ ${esc(p.weight)} กก. น้ำหนักที่ BMI ปกติของคุณคือประมาณ ${Math.ceil(18.5 * (p.height / 100) ** 2)}-${Math.floor(22.9 * (p.height / 100) ** 2)} กก.`)}`, ok: (p) => p.target >= 30 && p.target <= 300, hint: 'กรอกน้ำหนัก 30-300 กก.' },
   { title: 'แผนของคุณ', body: (p) => `<div id="plan" class="stack">${planView(p)}</div>${rateView(p)}`, ok: () => true },
+  { title: 'เลือกสีที่ชอบ', body: () => `<p class="soft">ไม่เลือกก็ได้ เปลี่ยนทีหลังได้ที่ ตั้งค่า แล้วแตะ ธีม</p>${colorView()}`, ok: () => true },
 ];
 function introView() {
   const s = INTRO[intro.step];
@@ -166,7 +168,7 @@ function tray(t, g, extra = 0) {
   return `<div class="tray"><div class="plate"><p>กินไป<b class="num">${fmt(t.kcal, 'kcal')}</b></p>
     <svg viewBox="0 0 204 204" role="img" aria-label="${over ? 'เกินเป้า' : 'เหลือ'} ${fmt(Math.abs(left), 'kcal')} กิโลแคลอรี่"><circle class="rim" cx="102" cy="102" r="102"/><circle class="dish" cx="102" cy="102" r="78"/><circle class="track" cx="102" cy="102" r="88" fill="none" stroke-width="16"/>
       <circle class="eaten ${over ? 'over' : ''}" cx="102" cy="102" r="88" fill="none" stroke-width="16" stroke-linecap="round" stroke-dasharray="${part ? part * C : 0} ${C}" transform="rotate(-90 102 102)" ${part ? '' : 'opacity="0"'}/>
-      <text x="102" y="78" font-size="17" fill="#3d5245">${over ? 'เกินเป้า' : 'เหลือ'}</text><text x="102" y="118" font-size="42" font-weight="700" fill="${over ? '#b5483a' : '#2b5a43'}">${fmt(Math.abs(left), 'kcal')}</text><text x="102" y="142" font-size="16" fill="#3d5245">kcal</text></svg>
+      <text x="102" y="78" font-size="17" fill="var(--dish-ink)">${over ? 'เกินเป้า' : 'เหลือ'}</text><text x="102" y="118" font-size="42" font-weight="700" fill="${over ? '#b5483a' : 'var(--dish-num)'}">${fmt(Math.abs(left), 'kcal')}</text><text x="102" y="142" font-size="16" fill="var(--dish-ink)">kcal</text></svg>
     <p>เป้า<b class="num">${fmt(budget, 'kcal')}</b></p></div>
     <div class="wells">${['protein', 'carb', 'fat', 'sugar', 'sodium', 'fiber', 'satfat'].map(well).join('')}</div></div>`;
 }
@@ -184,6 +186,10 @@ function statsBar() {
   return backend.needsAsk() && day === dayKey() ? `<section class="remind"><p><b>ช่วยส่งสถิติให้แอปดีขึ้นไหม</b><br>ส่งแค่ว่าวันนี้มีคนเปิดแอป ชื่อเมนูที่บันทึก และคำที่ค้นไม่เจอ ไม่มีชื่อคุณ น้ำหนัก หรือปริมาณที่กิน เปลี่ยนใจได้ในหน้าตั้งค่า</p>
     <div class="two"><button data-a="stats-no">ไม่ส่ง</button><button data-a="stats-yes">ส่งได้</button></div></section>` : '';
 }
+function colorTip() { // ขึ้นเมื่อไม่มีแถบอื่น จะได้ไม่ซ้อนกัน และหายไปเมื่อกดปุ่มใดปุ่มหนึ่ง
+  return day === dayKey() && needsColorTip() ? `<section class="remind"><p><b>เปลี่ยนสีแอปได้แล้ว</b><br>เลือกสีที่ชอบได้เอง เปลี่ยนกลับเมื่อไรก็ได้</p>
+    <div class="row"><button class="go grow" data-a="color-go">เลือกสี</button><button data-a="color-no">ไม่เป็นไร</button></div></section>` : '';
+}
 function backedUp() { backup = { last: dayKey(), later: '' }; saveBackup(backup); render(); }
 function todayView() {
   const g = goals(), t = dayTotal(day), extra = bonus(day), list = db.logs[day] || [], st = streakOf(db.logs, dayKey());
@@ -193,7 +199,7 @@ function todayView() {
       ${tray(t, g, extra)}
       ${extra ? `<p class="line num">เป้านี้รวมจากออกกำลังกายแล้ว ${fmt(extra, 'kcal')} kcal</p>` : ''}
       ${st ? `<p class="line"><span class="streak">บันทึกต่อเนื่อง ${st} วัน</span></p>` : ''}</section>
-    ${statsBar()}${backupBar()}
+    ${statsBar() + backupBar() || colorTip()}
     <section class="stack">${list.length ? MEALS.filter((m) => list.some((e) => e.meal === m)).map((m) => {
     const es = list.filter((e) => e.meal === m);
     return `<div><div class="row"><h2 class="grow">${m}</h2><b class="num">${fmt(sum(es.map(entryN)).kcal, 'kcal')} kcal</b></div>${es.map((e) => `<button class="entry" data-a="edit" data-v="${esc(e.id)}"><span>${esc(e.name)}<small>${amountText(e)}${e.est ? ' <em class="est">AI ประเมิน</em>' : e.fixed ? ' <em class="est">แก้ตัวเลขเอง</em>' : isMenu(e.foodId) ? ' <em class="est">ค่าประมาณ</em>' : ''}</small></span><b class="num">${fmt(entryN(e).kcal, 'kcal')}</b></button>`).join('')}</div>`;
@@ -408,12 +414,35 @@ const SICON = {
 };
 const THEME_KEY = 'jaan-nee.theme', THEMES = [['auto', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']];
 const themeNow = () => document.documentElement.dataset.theme || 'auto';
+const SEEN_KEY = 'jaan-nee.color-seen', TONES = [['soft', 'นุ่ม'], ['vivid', 'สด'], ['deep', 'เข้ม'], ['gray', 'เทา']], HUE0 = 5; // แถบสีเริ่มที่แดง
+const colorSeen = () => { try { localStorage.setItem(SEEN_KEY, '1'); } catch { /* จะแนะนำอีกครั้งตอนเปิดใหม่ */ } };
+const needsColorTip = () => { try { return !appColor.now() && !localStorage.getItem(SEEN_KEY); } catch { return false; } };
+const hueName = (h) => [[12, 'ชมพูแดง'], [42, 'แดง'], [75, 'ส้ม'], [112, 'เหลือง'], [132, 'เขียวอ่อน'], [165, 'เขียว'], [205, 'เขียวน้ำทะเล'], [245, 'ฟ้า'], [280, 'น้ำเงิน'], [325, 'ม่วง'], [360, 'ชมพู']].find(([to]) => h < to)[1];
+const colorName = () => { const c = appColor.now(); return !c ? 'เขียวเดิม' : c.tone === 'gray' ? 'เทา' : `${hueName(c.h)} ${TONES.find(([k]) => k === c.tone)[1]}`; };
+const isDark = () => themeNow() === 'dark' || (themeNow() === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+const START = { h: 155, tone: 'vivid' }; // จุดเริ่มของแถบตอนยังไม่เคยเลือก
+function rainbow() { const t = (appColor.now() || START).tone, tone = t === 'gray' ? 'vivid' : t; return `linear-gradient(90deg,${Array.from({ length: 61 }, (_, i) => appColor.palette((i * 6 + HUE0) % 360, tone, isDark())[isDark() ? '--go' : { deep: '--track', vivid: '--tray' }[tone] || '--deep']).join(',')})`; }
+function colorView() {
+  const c = appColor.now(), h = (c || START).h;
+  return `<div id="color" class="stack"><div class="row"><h2 class="grow">สีแอป</h2><b id="color-name" aria-live="polite">${colorName()}</b></div>${tray(SAMPLE[0], { ...SAMPLE[1], sugar: 12 })}
+    <input type="range" id="hue" min="0" max="359" step="1" value="${(h - HUE0 + 360) % 360}" aria-label="เลือกสี" aria-valuetext="${colorName()}" style="--rainbow:${rainbow()}" ${c?.tone === 'gray' ? 'disabled' : ''}>
+    <div class="seg" role="group" aria-label="โทนสี">${TONES.map(([k, t]) => `<button data-a="tone" data-v="${k}" aria-pressed="${c?.tone === k}">${t}</button>`).join('')}</div>
+    <button class="wide" data-a="color-reset" ${c ? '' : 'disabled'}>กลับเป็นสีเขียวเดิม</button></div>`;
+}
+function refreshColor() { // แก้เฉพาะจุด ไม่วาดใหม่ นิ้วที่ลากอยู่จะได้ไม่หลุด
+  const box = $('#hue'); if (!box) return;
+  const c = appColor.now(); $('#color-name').textContent = colorName(); box.setAttribute('aria-valuetext', colorName()); box.disabled = c?.tone === 'gray';
+  document.querySelectorAll('[data-a=tone]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === c?.tone)); $('[data-a=color-reset]').disabled = !c;
+  const r = rainbow(); if (box.dataset.r !== r) { box.dataset.r = r; box.style.setProperty('--rainbow', r); }
+}
+let colorTimer;
+function pickColor(c) { const kept = appColor.set(c); refreshColor(); clearTimeout(colorTimer); if (!kept) colorTimer = setTimeout(() => toast('เปลี่ยนสีแล้ว แต่จำไว้ในเครื่องไม่ได้'), 400); }
 function settingsList() {
   const p = db.profile, mine = db.custom.length, fixed = Object.keys(db.fixes).length, due = backupDue(db, { ...backup, later: '' }, dayKey());
   return [
     ['goal', 'เป้าหมายของฉัน', `${fmt(goals().kcal, 'kcal')} kcal ต่อวัน ${p.rate && p.weight > p.target ? `ลดถึง ${p.target} กก.` : 'รักษาน้ำหนัก'}`],
     ['menus', 'เมนูของฉัน', mine || fixed ? [mine && `เพิ่มเอง ${mine}`, fixed && `แก้ตัวเลข ${fixed}`].filter(Boolean).join(' · ') : 'ยังไม่มีเมนูที่เพิ่มหรือแก้เอง'],
-    ['theme', 'ธีม', THEMES.find(([k]) => k === themeNow())[1]],
+    ['theme', 'ธีม', `${THEMES.find(([k]) => k === themeNow())[1]} · ${colorName()}`],
     ['ai', 'AI อ่านรูป', PHOTO_SOON ? 'Coming soon' : PROVIDERS[ai.provider].name + (ai.provider === 'paste' ? '' : ai[ai.provider].key ? ' · ใส่ key แล้ว' : ' · ยังไม่มี key')],
     ['data', 'ข้อมูลและการสำรอง', backup.last ? `สำรองล่าสุด ${dateText(backup.last)}` : 'ยังไม่เคยสำรอง', due],
     ...(backend.on ? [['feedback', 'ส่งความเห็น', fb.text.trim() ? 'มีข้อความที่ยังไม่ได้ส่ง' : 'อยากให้แอปเพิ่มหรือแก้อะไร']] : []),
@@ -434,7 +463,7 @@ const PAGES = {
   },
   menus: () => `<section class="stack"><h2>เมนูที่เพิ่มเอง</h2>${db.custom.length ? `<div>${db.custom.map((f) => `<div class="row"><p class="grow">${esc(f.th)} <small>${fmt((db.fixes[f.id] || f).per100.kcal, 'kcal')} kcal/100 g</small></p><button class="icon danger" data-a="custom-del" data-v="${esc(f.id)}" aria-label="ลบ ${esc(f.th)}">✕</button></div>`).join('')}</div>` : '<p class="soft">ยังไม่มี เมนูที่เพิ่มจะค้นเจอเหมือนเมนูอื่นในแอป</p>'}<button data-a="custom">เพิ่มเมนูเอง</button></section>
     <section class="stack"><h2>เมนูที่แก้ตัวเลขเอง</h2>${Object.keys(db.fixes).length ? `<p class="soft">กด ✕ เพื่อกลับไปใช้ค่าเดิมของแอป</p><div>${Object.entries(db.fixes).map(([id, f]) => `<div class="row"><p class="grow">${esc(f.name)} <small>${fmt(f.per100.kcal * f.units[0].g / 100, 'kcal')} kcal ต่อ 1 ${esc(f.units[0].name)}</small></p><button class="icon danger" data-a="unfix" data-v="${esc(id)}" aria-label="กลับไปใช้ค่าเดิมของ ${esc(f.name)}">✕</button></div>`).join('')}</div>` : '<p class="soft">ยังไม่มี แตะเมนูแล้วเลือก “แก้สารอาหาร” เพื่อใส่ตัวเลขของคุณเอง</p>'}</section>`,
-  theme: () => `<section class="stack"><div class="seg" role="group" aria-label="ธีม">${THEMES.map(([k, t]) => `<button data-a="theme" data-v="${k}" aria-pressed="${themeNow() === k}">${t}</button>`).join('')}</div><p class="soft">“ตามเครื่อง” จะสลับสว่างหรือมืดตามที่ตั้งไว้ใน iPhone</p></section>`,
+  theme: () => `<section class="stack"><div class="seg" role="group" aria-label="ธีม">${THEMES.map(([k, t]) => `<button data-a="theme" data-v="${k}" aria-pressed="${themeNow() === k}">${t}</button>`).join('')}</div><p class="soft">“ตามเครื่อง” จะสลับสว่างหรือมืดตามที่ตั้งไว้ใน iPhone</p></section><section>${colorView()}</section>`,
   ai: () => `<section>${soon('ให้ AI ช่วยอ่านอาหารจากรูป กำลังจะมา')}</section>`,
   data: () => `<section class="stack"><p>ไดอารี่อยู่ใน iPhone เครื่องนี้เท่านั้น แอปจะเตือนให้สำรองทุก 7 วัน ไฟล์สำรองไม่มี API key</p>
       <p><b>สำรองล่าสุด: ${backup.last ? dateText(backup.last) : 'ยังไม่เคย'}</b></p>
@@ -511,7 +540,7 @@ function sourcesOf(f, seen = new Set()) {
 async function sourceSheet(f) {
   open(f.th, '<p class="busy" role="status">กำลังเปิดที่มา</p>');
   const mine = $('#sheet-title');
-  try { INFO ??= (await import('./restaurants-info.js?v=15')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
+  try { INFO ??= (await import('./restaurants-info.js?v=16')).INFO; } catch { if (mine.isConnected) open(f.th, '<p class="msg over">เปิดที่มาไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</p>'); return; }
   if (!mine.isConnected || !sheet.open) return;
   const m = menuById.get(f.id), [basis, note, anchor, parts] = INFO.items[f.id], all = sourcesOf(m), used = [...all].filter((s) => INFO.src[s]);
   open(m.th, `<p><b class="num">${fmt(m.per100.kcal * m.units[0].g / 100, 'kcal')} kcal</b> ต่อ 1 ${esc(m.units[0].name)} · <span class="est">${rangeText(m)}</span></p><p>${BASIS[basis]}${anchor ? ` และปรับพลังงานให้ตรงกับ ${esc(INFO.src[anchor][0])}` : ''}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}
@@ -607,7 +636,7 @@ const act = {
     const s = INTRO[intro.step];
     if (!s.ok(intro.p)) { const e = $('#intro-error'); e.textContent = s.hint || 'เลือกหนึ่งข้อก่อน'; e.hidden = false; return; }
     if (intro.step < INTRO.length - 1) { intro.step++; render(); scrollTo(0, 0); return; }
-    db.profile = clean({ profile: intro.p }).profile; db.weights[dayKey()] = db.profile.weight; commit();
+    db.profile = clean({ profile: intro.p }).profile; db.weights[dayKey()] = db.profile.weight; commit(); colorSeen();
     navigator.storage?.persist?.().catch(() => {}); go('today');
   },
   day: (d) => { const k = addDays(day, Number(d.v)); if (k <= dayKey()) { day = k; render(); } },
@@ -755,8 +784,13 @@ const act = {
     if (d.v === 'auto') delete root.dataset.theme; else root.dataset.theme = d.v;
     try { if (d.v === 'auto') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, d.v); } catch { toast('เปลี่ยนธีมแล้ว แต่จำไว้ในเครื่องไม่ได้'); }
     document.querySelectorAll('[data-a=theme]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === d.v));
+    refreshColor();
   },
-  wipe: () => ask('ลบข้อมูลทั้งหมด', 'ไดอารี่ น้ำหนัก เมนูโปรด และ API key ในเครื่องนี้จะหายไปและกู้คืนไม่ได้ ถ้ายังไม่ได้สำรอง', 'ลบทั้งหมด', () => { wipe(); localStorage.removeItem(STATS_KEY); localStorage.removeItem(THEME_KEY); location.reload(); }),
+  tone: (d) => pickColor({ h: (appColor.now() || START).h, tone: d.v }),
+  'color-reset': () => { pickColor(null); $('#hue').value = START.h - HUE0; },
+  'color-go': () => { colorSeen(); go('settings'); act.page({ v: 'theme' }); $('#color').scrollIntoView({ block: 'start' }); },
+  'color-no': () => { colorSeen(); render(); },
+  wipe: () => ask('ลบข้อมูลทั้งหมด', 'ไดอารี่ น้ำหนัก เมนูโปรด และ API key ในเครื่องนี้จะหายไปและกู้คืนไม่ได้ ถ้ายังไม่ได้สำรอง', 'ลบทั้งหมด', () => { wipe(); localStorage.removeItem(STATS_KEY); localStorage.removeItem(THEME_KEY); localStorage.removeItem(appColor.KEY); localStorage.removeItem(SEEN_KEY); location.reload(); }),
   confirm: () => { sheet.close(); onConfirm?.(); },
   close: () => sheet.close(),
   'week-of': (d) => weekSheet(d.v),
@@ -781,6 +815,7 @@ document.addEventListener('input', (ev) => {
     fixRefresh(k === 'n');
   }
   else if (t.id === 'e-qty') { if (changeQty(editing, editing.units, t.value || 0)) $('#e-n').innerHTML = editN(); }
+  else if (t.id === 'hue') pickColor({ h: (Number(t.value) + HUE0) % 360, tone: appColor.now()?.tone || START.tone });
   else if (t.id === 'rate') {
     const p = db.profile || intro.p; p.rate = Number(t.value); if (db.profile) commit();
     $('#plan').innerHTML = planView(p); t.previousElementSibling.textContent = p.rate ? `${p.rate} กก./สัปดาห์` : 'ไม่ลด รักษาน้ำหนัก';
